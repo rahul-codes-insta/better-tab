@@ -57,6 +57,7 @@ const DEFAULT_SETTINGS = {
   clockCustom: '#ffb36b',  // the colour picker's choice
   wallBlur: 0,             // 0–20: how much the wallpaper is blurred
   clockFade: 0,            // 0–100: how much the clock fades out toward its bottom
+  clockSeconds: false,     // show :ss after the time (smaller on the big clock)
 };
 
 // Services that can show a "Keep watching" card. To add one: a content-script
@@ -72,7 +73,7 @@ const watchKey = (id) => 'watch:' + id;
 // The clock belongs to the wallpaper on each mode. profile.wallClocks[wallpaperId] keeps
 // position (`top`), the CLOCK_KEYS, and whether the date shows. Switching pictures
 // restores that picture's clock instead of carrying the last one over.
-const CLOCK_KEYS = ['clock24', 'clockMini', 'clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockFade'];
+const CLOCK_KEYS = ['clock24', 'clockMini', 'clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockFade', 'clockSeconds'];
 const activeOf = (st) => st.profiles.find((p) => p.id === st.activeProfile);
 const wallKey = (p) => p?.wallpaper || 'builtin';
 function clockDefaults(id) {
@@ -333,6 +334,12 @@ function tick() {
     dateEl.textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
     document.title = 'New Tab';
     if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
+  }
+  // Seconds (Settings → Clock → Show seconds): their own span, so only it changes every second.
+  if (state.settings.clockSeconds) {
+    let sec = clockEl.querySelector('.clock-sec');
+    if (!sec) { sec = document.createElement('span'); sec.className = 'clock-sec'; clockEl.append(sec); }
+    sec.textContent = ':' + String(now.getSeconds()).padStart(2, '0');
   }
   setTimeout(tick, 1000 - now.getMilliseconds() + 5);
 }
@@ -1474,6 +1481,11 @@ const SETTINGS = [
         onChange: (v) => { setClock24(v); lastMinute = ''; widgets.reset(); },
       },
       {
+        type: 'toggle', key: 'clockSeconds', label: 'Show seconds',
+        hint: () => (state.settings.clock24 ? 'Like 15:45:12' : 'Like 3:45:12'),
+        onChange: () => { lastMinute = ''; }, // the next tick (within a second) redraws, with or without them
+      },
+      {
         type: 'toggle', label: 'Show date', advanced: true, hint: 'The day and date above the time',
         get: () => state.settings.showDate !== false, set: (v) => { state.settings.showDate = v; save(); }, onChange: () => applyTypeStyle(),
       },
@@ -1742,10 +1754,10 @@ function setClockTop(v) {
 /** Settings → Clock → Reset: everything in the section back to how it starts, for this mode.
     Position and fade go back to what the current wallpaper comes with. */
 async function resetClock() {
-  if (!(await uiConfirm({ title: 'Reset the clock?', message: 'Position, size, weight, fade, colour, 24-hour time, date and small clock go back to how they started.', confirmLabel: 'Reset' }))) return;
+  if (!(await uiConfirm({ title: 'Reset the clock?', message: 'Position, size, weight, fade, colour, 24-hour time, seconds, date and small clock go back to how they started.', confirmLabel: 'Reset' }))) return;
   const st = state.settings, p = profile();
   const id = wallKey(p);
-  for (const k of ['clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockMini', 'clock24']) st[k] = DEFAULT_SETTINGS[k];
+  for (const k of ['clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockMini', 'clock24', 'clockSeconds']) st[k] = DEFAULT_SETTINGS[k];
   delete st.showDate;
   st.clockFade = BUILTINS[id]?.clockFade ?? currentWallRec?.clockFade ?? 0;
   if (p.wallClocks?.[id]) delete p.wallClocks[id].top;
