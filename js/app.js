@@ -14,6 +14,7 @@ import { openNotes, NOTES_ICON } from './notes.js';
 import { setClock24 } from './timefmt.js';
 import { loadGoogleAccounts } from './google-widget.js';
 import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
+import { isLocalOnly, restorable } from './backup.js';
 import { canUpdateInPlace, installUpdate, forgetFolder, folderName, JUST_UPDATED } from './updater.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
 
@@ -1757,7 +1758,7 @@ async function resetClock() {
 
 async function exportBackup() {
   const all = await store.getAll();
-  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
+  for (const k of Object.keys(all)) if (isLocalOnly(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
   // The Events widget's calendar link is a secret address (anyone with it can read the calendar):
   // it stays on this computer too. After a restore, the widget asks to connect again.
   for (const p of all.state?.profiles || []) {
@@ -1788,9 +1789,8 @@ async function importBackup(file) {
   try {
     const data = JSON.parse(await file.text());
     if (!data.state?.profiles) throw new Error();
-    // keep only real saved data: the main state and prefixed keys like icon:, watch:, wx:
-    for (const k of Object.keys(data)) if (k !== 'state' && !k.includes(':')) delete data[k];
-    await store.set(data);
+    // only real saved data (the main state and keys like icon:, watch:, wx:), never what stays on this computer
+    await store.set(restorable(data));
     location.reload();
   } catch {
     uiAlert({ title: 'Can’t import this file', message: 'That file isn’t a backup from this new tab page. Choose a file made with Export.' });
