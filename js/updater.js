@@ -13,7 +13,7 @@
 //
 // Not for a store install: the Chrome Web Store doesn't allow extensions to replace their own code.
 import { unzip } from './unzip.js';
-import { compareVersions, currentVersion } from './updates.js';
+import { compareVersions, currentVersion, isOwnReleaseUrl } from './updates.js';
 import * as store from './store.js';
 
 const DB = 'bettertab-updater', STORE = 'handles', KEY = 'folder';
@@ -130,6 +130,7 @@ export async function writeFiles(dir, files, onProgress) {
  */
 export async function installUpdate(rel, onStep = () => {}, { beforePick } = {}) {
   if (!canUpdateInPlace()) throw new Error('This browser can’t update BetterTab in place. Use Download instead.');
+  if (!isOwnReleaseUrl(rel.download)) throw new Error('This update doesn’t come from BetterTab’s releases on GitHub, so it wasn’t installed.');
   if (!/\.zip(\?|$)/i.test(rel.download || '')) throw new Error('This release has no zip to install. Use Download instead.');
   onStep('Choose your BetterTab folder…', null);
   const dir = await folderToUpdate(beforePick);

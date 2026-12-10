@@ -9,6 +9,7 @@ import { note } from './quiet-errors.js';
 
 export const REPO = 'rahul-codes-insta/better-tab';
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
+const RELEASES = `https://github.com/${REPO}/releases`;
 const KEY = 'upd:last';            // { at, latest } — the last check, so it runs once a day
 const DISMISSED = 'upd:dismissed'; // the version whose notice you closed
 const DAY = 24 * 60 * 60 * 1000;
@@ -30,6 +31,20 @@ export function compareVersions(a, b) {
   return 0;
 }
 
+/**
+ * True for a page or file of this repository's releases on GitHub, and nothing else.
+ * The release BetterTab offers is cached in storage (upd:last), so it's checked again whenever
+ * it's read: "Update now" installs whatever its download points at.
+ */
+export function isOwnReleaseUrl(url) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  return u.protocol === 'https:' && u.host === 'github.com' && !u.username && !u.password
+    && u.pathname.toLowerCase().startsWith(`/${REPO.toLowerCase()}/releases/`);
+}
+/** A release whose links are all this repository's, or null. */
+const ownRelease = (rel) => (rel && isOwnReleaseUrl(rel.download) && isOwnReleaseUrl(rel.notes) ? rel : null);
+
 async function latestRelease() {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 10000);
@@ -37,8 +52,9 @@ async function latestRelease() {
     const r = await fetch(API, { headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit', cache: 'no-store', signal: ctrl.signal });
     if (!r.ok) throw new Error('GitHub releases ' + r.status);
     const j = await r.json();
-    const zip = (j.assets || []).find((a) => /\.zip$/i.test(a.name))?.browser_download_url;
-    return { version: String(j.tag_name || '').replace(/^v/i, ''), title: j.name || j.tag_name, notes: j.html_url, download: zip || j.html_url, at: Date.now() };
+    const zip = (j.assets || []).find((a) => /\.zip$/i.test(a.name) && isOwnReleaseUrl(a.browser_download_url))?.browser_download_url;
+    const notes = isOwnReleaseUrl(j.html_url) ? j.html_url : `${RELEASES}/latest`;
+    return { version: String(j.tag_name || '').replace(/^v/i, ''), title: j.name || j.tag_name, notes, download: zip || notes, at: Date.now() };
   } finally {
     clearTimeout(t);
   }
@@ -50,10 +66,10 @@ async function latestRelease() {
  */
 export async function checkForUpdate({ force = false, ignoreDismissed = false } = {}) {
   const got = await store.get([KEY, DISMISSED]);
-  let latest = got[KEY]?.latest || null;
-  if (force || !got[KEY] || Date.now() - got[KEY].at > DAY) {
+  let latest = ownRelease(got[KEY]?.latest); // a cached release pointing anywhere else is asked for again
+  if (force || !latest || Date.now() - got[KEY].at > DAY) {
     try {
-      latest = await latestRelease();
+      latest = ownRelease(await latestRelease());
       await store.set({ [KEY]: { at: Date.now(), latest } });
     } catch (e) {
       note('update check failed', e);
