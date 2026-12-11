@@ -1,0 +1,24 @@
+# Checks every push and pull request: the manifest parses, every script parses, and the tests pass.
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: manifest.json is valid JSON
+        run: node -e "JSON.parse(require('fs').readFileSync('manifest.json','utf8'))"
+      - name: Every script parses
+        run: |
+          for f in js/*.js; do
+            node --check --input-type=module < "$f" || { echo "::error file=$f::does not parse"; exit 1; }
+          done
+      - name: Tests
+        run: node --test tests/*.test.mjs

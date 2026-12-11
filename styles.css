@@ -2912,7 +2912,7 @@ body.tb-no-widgets #tabsBtn { display: none; }
   position: fixed; top: 0; left: 0; right: 0; z-index: 6;
   height: 38px; box-sizing: border-box;
   display: flex; align-items: center; gap: 2px; padding: 0 12px;
-  overflow-x: auto; scrollbar-width: none;
+  overflow: hidden;
   background: var(--glass); border-bottom: 1px solid var(--stroke);
   backdrop-filter: blur(18px) saturate(140%);
 }
@@ -2985,3 +2985,17 @@ body.has-bm-bar.clock-mini .time { top: 60px; } /* the small clock moves down wi
 .tp-allow { margin-top: 6px; padding: 6px 12px; border: 1px solid var(--stroke); border-radius: 999px; background: rgba(255,255,255,.08); color: #fff; font: 600 12px Inter, system-ui, sans-serif; cursor: pointer; }
 .tp-allow:hover { background: rgba(255,255,255,.16); }
 @media (prefers-reduced-motion: reduce) { .tabs-panel { animation: none; } body.minimal .topbar > *, body.minimal .dock-fixed { transition: none; } }
+
+.bm-item[hidden] { display: none; }
+.bm-more { margin-left: auto; }
+.tp-search {
+  display: block; width: 100%; box-sizing: border-box; margin: 2px 0 6px; padding: 9px 12px;
+  border-radius: 10px; border: 1px solid var(--stroke); background: rgba(255,255,255,.07);
+  color: #fff; font: 500 13px Inter, system-ui, sans-serif; outline: none;
+}
+.tp-search:focus { border-color: rgba(255,255,255,.35); }
+.tp-search::placeholder { color: rgba(255,255,255,.45); }
+.tp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tp-head-btn { margin: 4px 8px 0; padding: 3px 10px; border: 1px solid var(--stroke); border-radius: 999px; background: transparent; color: rgba(255,255,255,.8); font: 600 11.5px Inter, system-ui, sans-serif; cursor: pointer; }
+.tp-head-btn:hover { background: rgba(255,255,255,.1); color: #fff; }
+.tp-row[hidden], .tp-sec[hidden] { display: none; }

@@ -15,7 +15,8 @@ import { setClock24 } from './timefmt.js';
 import { loadGoogleAccounts } from './google-widget.js';
 import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
 import { canUpdateInPlace, installUpdate, forgetFolder, folderName, JUST_UPDATED } from './updater.js';
-import { initExtras, applyExtras, permToggle, cleanLater, LATER_KEY, syncPush, syncPull, syncInfo } from './extras.js';
+import { initExtras, applyExtras, permToggle, LATER_KEY, syncPush, syncPull, syncInfo } from './extras.js';
+import { checkBackup, modeForTime } from './logic.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
 
 // Built-in Notes app: a tile like any other, opening the notes overlay (newtab.html#notes).
@@ -67,6 +68,7 @@ const DEFAULT_SETTINGS = {
   scheduleStart: 9,        // work hours, 0–23
   scheduleEnd: 18,
   scheduleLast: '',        // the mode the schedule last chose, so a manual switch sticks until the next change
+  syncAuto: false,         // save to Chrome sync by itself, a little after each change
 };
 
 // "9 am" or "09:00", following the clock's 12/24-hour choice (mode schedule).
@@ -119,7 +121,7 @@ function loadClock(st = state) {
 
 // Settings that always stay the same in both modes, even with separate setups.
 const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck',
-  'modeSchedule', 'scheduleStart', 'scheduleEnd', 'scheduleLast', 'bookmarksBar', 'tabsPanel', 'laterMenu', 'minimalUI'];
+  'modeSchedule', 'scheduleStart', 'scheduleEnd', 'scheduleLast', 'bookmarksBar', 'tabsPanel', 'laterMenu', 'minimalUI', 'syncAuto'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -313,6 +315,7 @@ function save() {
     selfWrite = true;
     try {
       await store.set({ state });
+      if (state.settings.syncAuto) autoSync();
     } catch (e) {
       // Without this a full storage loses the change silently (quiet-errors treats "quota" as expected).
       note('could not save settings:', e);
@@ -501,13 +504,7 @@ function glideDockWidth(fromW) {
 /* ---------- mode schedule ---------- */
 // Work on weekdays during work hours, Chill the rest of the time. It only switches when its choice
 // changes (e.g. at 9:00 on Monday), so picking a mode by hand sticks until the next change.
-function scheduledMode(now = new Date()) {
-  const st = state.settings;
-  const day = now.getDay(), h = now.getHours();
-  const a = Number(st.scheduleStart) || 0, b = Number(st.scheduleEnd) || 0;
-  const inHours = a <= b ? h >= a && h < b : h >= a || h < b; // also allows night shifts like 22–6
-  return day >= 1 && day <= 5 && inHours ? 'work' : 'chill';
-}
+const scheduledMode = (now = new Date()) => modeForTime(state.settings, now);
 function scheduleUsable() {
   return !!state.settings.modeSchedule && modesOn()
     && state.profiles.some((p) => p.id === 'work') && state.profiles.some((p) => p.id === 'chill');
@@ -589,6 +586,22 @@ function applyNight() {
   document.body.classList.toggle('night', !!state.settings.night);
   $('#nightBtn').setAttribute('aria-pressed', String(!!state.settings.night));
 }
+// Alt + a letter: by key position (e.code), so it works on any keyboard layout.
+document.addEventListener('keydown', (e) => {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || !state) return;
+  if (document.querySelector('dialog[open]') || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  const act = {
+    KeyM: () => {
+      if (!modesOn() || state.profiles.length < 2) return false;
+      const i = state.profiles.findIndex((p) => p.id === state.activeProfile);
+      switchMode(state.profiles[(i + 1) % state.profiles.length].id);
+    },
+    KeyN: () => $('#nightBtn').click(),
+    KeyW: () => $('#widgetsBtn').click(),
+    KeyT: () => { const b = $('#tabsBtn'); if (b.hidden) return false; b.click(); },
+  }[e.code];
+  if (act && act() !== false) e.preventDefault();
+});
 $('#nightBtn').addEventListener('click', () => {
   state.settings.night = !state.settings.night;
   applyNight();
@@ -1762,6 +1775,14 @@ const SETTINGS = [
         hint: 'A top-right button with Saved for later, your open tabs and recently closed tabs',
         onChange: () => { applyExtras(); fitTopbar(); },
       },
+      {
+        type: 'custom',
+        render: (el) => {
+          el.innerHTML = `<div class="s-label"><div class="s-title">Keyboard shortcuts</div><div class="s-hint">
+            <kbd>/</kbd> or start typing: search · <kbd>Alt</kbd> <kbd>M</kbd> next mode · <kbd>Alt</kbd> <kbd>N</kbd> night mode ·
+            <kbd>Alt</kbd> <kbd>W</kbd> show or hide widgets · <kbd>Alt</kbd> <kbd>T</kbd> tabs panel · <kbd>Esc</kbd> close</div></div>`;
+        },
+      },
       permToggle('laterMenu', ['contextMenus'], 'Save for later from the right-click menu', 'Adds “Save page for later” and “Save link for later” when you right-click a page'),
     ],
   },
@@ -1782,6 +1803,11 @@ const SETTINGS = [
       {
         type: 'buttons', label: 'Backup with wallpapers', hint: 'Also your own wallpapers. The file can be large.',
         buttons: [{ label: 'Export with wallpapers', onClick: (btn) => exportBackup({ walls: true, btn }) }],
+      },
+      {
+        type: 'toggle', key: 'syncAuto', label: 'Save to Chrome sync automatically',
+        hint: 'About half a minute after each change. Restoring on another computer is still up to you.',
+        onChange: (v) => { if (v) autoSync(); },
       },
       {
         type: 'buttons', label: 'Chrome sync', hint: () => syncHint,
@@ -1928,40 +1954,6 @@ async function resetEverything() {
   await removeEngine().catch(() => {});
   location.reload();
 }
-/**
- * What a backup may restore, checked before anything is saved. Only three things come in: the
- * main state (apps, modes, widgets, settings), notes, and app icons. Everything else in the file
- * (update records, sign-ins, caches) is ignored: those belong to this computer only, and a file
- * from someone else must never be able to set them (e.g. where Update now downloads from).
- * Throws when the file isn't a usable backup, so a broken file can't leave the new tab blank.
- */
-function checkBackup(data) {
-  const obj = (v) => v && typeof v === 'object' && !Array.isArray(v);
-  if (!obj(data) || !obj(data.state)) throw new Error('not a backup');
-  const st = data.state;
-  if (!Array.isArray(st.profiles) || !st.profiles.length || st.profiles.length > 20) throw new Error('no modes');
-  for (const p of st.profiles) {
-    if (!obj(p) || typeof p.id !== 'string' || !p.id || p.id.length > 60) throw new Error('bad mode');
-    if (p.apps != null && !Array.isArray(p.apps)) throw new Error('bad apps');
-    if (p.widgets != null && !Array.isArray(p.widgets)) throw new Error('bad widgets');
-    p.apps = (p.apps || []).filter((a) => obj(a) && typeof a.id === 'string' && typeof a.url === 'string');
-    p.widgets = (p.widgets || []).filter((w) => obj(w) && typeof w.id === 'string' && typeof w.type === 'string');
-    if (typeof p.name !== 'string') p.name = p.id;
-  }
-  if (st.settings != null && !obj(st.settings)) throw new Error('bad settings');
-  if (!st.profiles.some((p) => p.id === st.activeProfile)) st.activeProfile = st.profiles[0].id;
-  const out = { state: st };
-  if (obj(data.notes) && Array.isArray(data.notes.list)) {
-    out.notes = { ...data.notes, list: data.notes.list.filter((n) => obj(n) && typeof n.id === 'string') };
-  }
-  const later = cleanLater(data[LATER_KEY]);
-  if (later) out[LATER_KEY] = later;
-  for (const [k, v] of Object.entries(data)) {
-    if (/^icon:[\w-]{1,60}$/.test(k) && typeof v === 'string' && v.startsWith('data:image/') && v.length < 3e6) out[k] = v;
-  }
-  return out;
-}
-
 async function importBackup(file) {
   let data, raw;
   try {
@@ -1985,6 +1977,18 @@ async function syncPayload() {
   for (const p of st.profiles || []) for (const w of p.widgets || []) if (w.type === 'agenda' && w.data?.url) delete w.data.url;
   const later = (await store.get(LATER_KEY))[LATER_KEY];
   return { betterTab: 1, state: st, ...(Array.isArray(later) ? { [LATER_KEY]: later.slice(0, 50) } : {}) };
+}
+// Waits for changes to settle (a slider drag is many saves), and stays well inside Chrome sync's
+// write limits. Failures (setup too big, offline) are noted, not shown: Save to sync shows them.
+let autoSyncTimer = 0;
+function autoSync() {
+  clearTimeout(autoSyncTimer);
+  autoSyncTimer = setTimeout(async () => {
+    try {
+      await syncPush(await syncPayload());
+      syncHint = `Saved to sync ${new Date().toLocaleString()}`;
+    } catch (e) { note('auto sync failed:', e); }
+  }, 30000);
 }
 async function syncSave(btn) {
   btn.textContent = 'Saving…';

@@ -11,7 +11,8 @@ import { nextFrame } from './motion.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const hasChrome = typeof chrome !== 'undefined' && !!chrome.runtime?.id;
-export const LATER_KEY = 'later';
+import { LATER_KEY } from './logic.js';
+export { LATER_KEY };
 const LATER_MAX = 200;
 
 let ctx = null; // { settings(), save(), refreshSettings(), fitTopbar() }
@@ -166,9 +167,10 @@ export async function renderBookmarks() {
   } catch { bar = null; }
   closeBmPop();
   bmBar.replaceChildren();
+  bmItems = [];
   for (const node of bar?.children || []) {
     if (node.url) {
-      if (isWeb(node.url)) bmBar.append(bmLink(node));
+      if (isWeb(node.url)) { const a = bmLink(node); bmItems.push([a, node]); bmBar.append(a); }
     } else {
       const b = document.createElement('button');
       b.type = 'button';
@@ -180,9 +182,11 @@ export async function renderBookmarks() {
       span.textContent = node.title || 'Folder';
       b.append(span);
       b.addEventListener('click', (e) => { e.stopPropagation(); openBmPop(b, node); });
+      bmItems.push([b, node]);
       bmBar.append(b);
     }
   }
+  bmBar.append(bmMore);
   if (!bmBar.children.length) {
     const e = document.createElement('span');
     e.className = 'bm-empty';
@@ -190,6 +194,30 @@ export async function renderBookmarks() {
     bmBar.append(e);
   }
   bmBar.hidden = false;
+  fitBookmarks();
+}
+
+// Bookmarks that don't fit go into a » menu at the end, like Chrome's own bar.
+let bmItems = [];
+const bmMore = document.createElement('button');
+bmMore.type = 'button';
+bmMore.className = 'bm-item bm-more';
+bmMore.title = 'More bookmarks';
+bmMore.setAttribute('aria-label', 'More bookmarks');
+bmMore.setAttribute('aria-haspopup', 'menu');
+bmMore.setAttribute('aria-expanded', 'false');
+bmMore.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M6 7l5 5-5 5M13 7l5 5-5 5"/></svg>';
+bmMore.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openBmPop(bmMore, { children: bmItems.filter(([el]) => el.hidden).map(([, node]) => node) });
+});
+function fitBookmarks() {
+  if (bmBar.hidden || !bmItems.length) { bmMore.hidden = true; return; }
+  for (const [el] of bmItems) el.hidden = false;
+  bmMore.hidden = true;
+  if (bmBar.scrollWidth <= bmBar.clientWidth) return;
+  bmMore.hidden = false;
+  for (let i = bmItems.length - 1; i >= 0 && bmBar.scrollWidth > bmBar.clientWidth; i--) bmItems[i][0].hidden = true;
 }
 
 /* ============================ Saved for later ============================ */
@@ -208,14 +236,6 @@ export async function saveForLater(url, title) {
 async function removeLater(url) {
   await store.set({ [LATER_KEY]: (await laterList()).filter((x) => x.url !== url) });
 }
-/** For backups: keep only well-formed web links. */
-export function cleanLater(v) {
-  if (!Array.isArray(v)) return null;
-  return v.filter((x) => x && typeof x.url === 'string' && isWeb(x.url))
-    .map((x) => ({ url: x.url, title: String(x.title || '').slice(0, 300), at: Number(x.at) || Date.now() }))
-    .slice(0, LATER_MAX);
-}
-
 /* ============================ tabs panel ============================ */
 
 const panel = document.createElement('div');
@@ -224,10 +244,32 @@ panel.id = 'tabsPanel';
 panel.hidden = true;
 panel.setAttribute('role', 'dialog');
 panel.setAttribute('aria-label', 'Tabs and saved pages');
+const tpSearch = document.createElement('input');
+tpSearch.type = 'search';
+tpSearch.className = 'tp-search';
+tpSearch.placeholder = 'Filter tabs and saved pages';
+tpSearch.setAttribute('aria-label', 'Filter tabs and saved pages');
+const tpBody = document.createElement('div');
+panel.append(tpSearch, tpBody);
+tpSearch.addEventListener('input', () => filterPanel());
+tpSearch.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  tpBody.querySelector('.tp-row:not([hidden]) .tp-main')?.click(); // Enter opens the first match
+});
+function filterPanel() {
+  const q = tpSearch.value.trim().toLowerCase();
+  for (const li of tpBody.querySelectorAll('.tp-row')) li.hidden = !!q && !li.dataset.find.includes(q);
+  for (const sec of tpBody.querySelectorAll('.tp-sec')) {
+    const rows = sec.querySelectorAll('.tp-row');
+    sec.hidden = !!q && rows.length > 0 && [...rows].every((r) => r.hidden);
+    if (q && !rows.length) sec.hidden = true;
+  }
+}
 
 function row({ url, title, sub, onOpen, actions = [] }) {
   const li = document.createElement('li');
   li.className = 'tp-row';
+  li.dataset.find = `${title || ''} ${url || ''} ${sub || ''}`.toLowerCase();
   const main = document.createElement('a');
   main.className = 'tp-main';
   main.href = url || '#';
@@ -263,12 +305,23 @@ function row({ url, title, sub, onOpen, actions = [] }) {
   return li;
 }
 
-function section(title, rows, empty) {
+function section(title, rows, empty, action = null) {
   const sec = document.createElement('section');
   sec.className = 'tp-sec';
+  const head = document.createElement('div');
+  head.className = 'tp-head';
   const h = document.createElement('h3');
   h.textContent = title;
-  sec.append(h);
+  head.append(h);
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tp-head-btn';
+    b.textContent = action.label;
+    b.addEventListener('click', async () => { b.disabled = true; await action.run(); renderPanel(); });
+    head.append(b);
+  }
+  sec.append(head);
   if (rows.length) {
     const ul = document.createElement('ul');
     ul.append(...rows);
@@ -315,7 +368,10 @@ async function renderPanel() {
         { label: 'Save for later', icon: ICONS.save, run: () => saveForLater(t.url, t.title) },
         { label: 'Close tab', icon: ICONS.close, run: () => chrome.tabs.remove(t.id).catch(() => {}) },
       ],
-    })), 'No other tabs open'));
+    })), 'No other tabs open', tabs.length > 1 ? {
+      label: 'Save all',
+      run: async () => { for (const t of [...tabs].reverse()) await saveForLater(t.url, t.title); },
+    } : null));
 
     if (chrome.sessions) {
       let closed = [];
@@ -341,7 +397,8 @@ async function renderPanel() {
       parts.push(section('Recently closed', [], p));
     }
   }
-  panel.replaceChildren(...parts);
+  tpBody.replaceChildren(...parts);
+  filterPanel();
 }
 
 function placePanel() {
@@ -355,7 +412,7 @@ export function setPanel(open) {
   const btn = $('#tabsBtn');
   panel.hidden = !open;
   btn?.setAttribute('aria-expanded', String(open));
-  if (open) { placePanel(); renderPanel(); }
+  if (open) { placePanel(); renderPanel(); tpSearch.value = ''; requestAnimationFrame(() => tpSearch.focus()); }
 }
 
 export function applyTabsButton() {
@@ -419,7 +476,7 @@ export function initExtras(c) {
     if (!bmPop.hidden) { const b = bmOpenFolder; closeBmPop(); b?.focus(); }
     if (!panel.hidden) { setPanel(false); btn?.focus(); }
   });
-  addEventListener('resize', nextFrame(() => { closeBmPop(); placePanel(); }));
+  addEventListener('resize', nextFrame(() => { closeBmPop(); fitBookmarks(); placePanel(); }));
   // Saved for later changes made from the right-click menu or another tab show up here too.
   store.onChange((changes) => { if (changes[LATER_KEY]) renderPanel(); });
   if (hasChrome && chrome.tabs) {
