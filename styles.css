@@ -2907,20 +2907,22 @@ body.minimal .dock:hover .dock-fixed, body.minimal .dock-fixed:focus-within { op
 body.tb-no-widgets #tabsBtn { display: none; }
 
 /* ---------- bookmarks bar ---------- */
+/* A full-width strip along the very top, like Chrome's own; the top bar moves down below it. */
 .bm-bar {
-  position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 5;
-  max-width: calc(100vw - 52px);
-  display: flex; gap: 4px; padding: 4px;
+  position: fixed; top: 0; left: 0; right: 0; z-index: 6;
+  height: 38px; box-sizing: border-box;
+  display: flex; align-items: center; gap: 2px; padding: 0 12px;
   overflow-x: auto; scrollbar-width: none;
-  border-radius: 14px;
-  background: var(--glass); border: 1px solid var(--stroke);
+  background: var(--glass); border-bottom: 1px solid var(--stroke);
   backdrop-filter: blur(18px) saturate(140%);
 }
+body.has-bm-bar .topbar { top: 38px; }
+body.has-bm-bar.clock-mini .time { top: 60px; } /* the small clock moves down with the top bar */
 .bm-bar::-webkit-scrollbar { display: none; }
 .bm-bar[hidden] { display: none; }
 .bm-item {
   flex: none; display: inline-flex; align-items: center; gap: 7px;
-  max-width: 170px; padding: 6px 10px; border-radius: 10px;
+  max-width: 170px; padding: 5px 9px; border-radius: 8px;
   border: 0; background: transparent; cursor: pointer;
   font: 500 12.5px Inter, system-ui, sans-serif; color: rgba(255,255,255,.88); text-decoration: none;
   transition: background .2s;

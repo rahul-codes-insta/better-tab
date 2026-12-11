@@ -2141,7 +2141,8 @@ function applyClockTop(v = currentClockTop()) {
   const y = (H - dh) * 0.42;                   // how far it's shifted up (object-position: 50% 42%)
   // On short, wide windows the picture overflows a lot and the clock can land above the top edge,
   // cutting the date off. Keep at least room for the date line.
-  root.setProperty('--clock-top', Math.max(12, y + (v / 100) * dh) + 'px');
+  const minTop = document.body.classList.contains('has-bm-bar') ? 50 : 12; // below the bookmarks bar
+  root.setProperty('--clock-top', Math.max(minTop, y + (v / 100) * dh) + 'px');
   root.setProperty('--wall-h', dh + 'px');
 }
 addEventListener('resize', () => applyClockTop());
@@ -3029,7 +3030,9 @@ async function boot() {
   document.body.dataset.mode = state.activeProfile;
   applyTypeStyle();
   // Before Settings: its Extras toggles read their state through initExtras' context.
-  initExtras({ settings: () => state.settings, save, refreshSettings: () => settingsUI?.refresh(), fitTopbar: () => fitTopbar() });
+  initExtras({ settings: () => state.settings, save, refreshSettings: () => settingsUI?.refresh(), fitTopbar: () => fitTopbar(),
+    // The bookmarks bar came or went: the clock, top bar and widgets make room for it.
+    relayout: () => { applyClockTop(); fitTopbar(); if (widgetsShown) updateWidgetBounds(); } });
   initSettings();
   applyWallpaper();
   applyNight();

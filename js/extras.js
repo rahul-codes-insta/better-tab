@@ -149,7 +149,10 @@ function openBmPop(btn, folder) {
 
 export async function renderBookmarks() {
   const on = !!ctx?.settings().bookmarksBar && hasChrome && !!chrome.bookmarks;
-  document.body.classList.toggle('has-bm-bar', on);
+  if (document.body.classList.contains('has-bm-bar') !== on) {
+    document.body.classList.toggle('has-bm-bar', on);
+    requestAnimationFrame(() => ctx?.relayout?.()); // once the top bar has moved
+  }
   if (!on) { bmBar.hidden = true; closeBmPop(); return; }
   if (!bmListening) {
     bmListening = true;
