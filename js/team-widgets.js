@@ -164,6 +164,7 @@ async function gl(auth, path) {
 }
 const glHost = (s) => {
   s = String(s || '').trim() || 'https://gitlab.com';
+  if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(s) && !/^https?:\/\//i.test(s)) return null; // javascript:, chrome:, …
   if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
   try { const u = new URL(s); return u.origin; } catch { return null; }
 };
@@ -434,9 +435,10 @@ export const teamWidgets = {
           setTimeout(() => (auth ? token : site).focus(), 50);
           const submit = async () => {
             let s = site.value.trim();
+            const otherScheme = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(s) && !/^https?:\/\//i.test(s); // javascript:, chrome:, …
             if (s && !/^https?:\/\//i.test(s)) s = 'https://' + s;
             let origin = null;
-            try { origin = new URL(s).origin; } catch { /* below */ }
+            if (!otherScheme) try { origin = new URL(s).origin; } catch { /* below */ }
             const e = email.value.trim(), t = token.value.trim() || auth?.token;
             const fail = (m) => { hint.textContent = m; hint.classList.add('err'); };
             if (!origin) return fail('Add your Jira address.');

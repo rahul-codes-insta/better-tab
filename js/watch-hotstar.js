@@ -76,7 +76,7 @@
       W.put({ [CARDS_KEY]: cards });
     }, 1000);
   }
-  loaded.then(() => { learn(); setInterval(learn, 4000); });
+  loaded.then(() => { learn(); setInterval(() => { if (!document.hidden) learn(); }, 4000); });
 
   /* ---------- 3. what the player itself shows ---------- */
   // "S20 E81" text that isn't inside a card link (cards are links).

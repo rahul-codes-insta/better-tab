@@ -1,5 +1,6 @@
 // Pomodoro, quick capture, calendar, calendar agenda, and the day weather card.
 import { uiConfirm } from './ui-dialog.js';
+import { nextFrame } from './motion.js';
 import * as store from './store.js';
 import { openNotes, listNotes, titleOf, snippetOf, when, NOTES_LOGO } from './notes.js';
 import { fetchForecast, searchCities, currentPosition, iconSvg, iconColor, skyOf, describe, kindOf } from './weather.js';
@@ -208,7 +209,7 @@ export const extraWidgets = {
         ring.setAttribute('viewBox', `0 0 ${W} ${H}`);
         ring.querySelectorAll('path').forEach((p) => p.setAttribute('d', dpath));
       }
-      if (card) new ResizeObserver(shapeRing).observe(card);
+      if (card) new ResizeObserver(nextFrame(shapeRing)).observe(card);
 
       function left() {
         return run.running ? Math.max(0, Math.round((run.endsAt - Date.now()) / 1000)) : run.left;
@@ -362,7 +363,7 @@ export const extraWidgets = {
         for (const li of list.children) { li.hidden = false; }
         for (const li of list.children) { if (li.offsetTop + li.offsetHeight > max) li.hidden = true; }
       }
-      new ResizeObserver(trim).observe(list);
+      new ResizeObserver(nextFrame(trim)).observe(list);
       body.querySelector('.nw').classList.toggle('no-snip', d.snippets === false);
       body.querySelector('.nw').classList.toggle('no-time', d.times === false);
       notesWidgets.add(draw);
@@ -521,7 +522,7 @@ export const extraWidgets = {
       // Check again once the font has loaded and whenever the widget changes size.
       let fitMonth = () => {};
       document.fonts?.ready.then(() => fitMonth());
-      new ResizeObserver(() => fitMonth()).observe(root);
+      new ResizeObserver(nextFrame(() => fitMonth())).observe(root);
       body.querySelector('.cal-gear').addEventListener('click', () => api.openSettings?.());
       body.querySelector('.cal-rem').addEventListener('click', toggleMark);
       draw();
@@ -754,7 +755,7 @@ export const extraWidgets = {
         body.querySelector('.gh-streak b').textContent = contribStreak(data.days);
         draw();
       }
-      new ResizeObserver(draw).observe(grid);
+      new ResizeObserver(nextFrame(draw)).observe(grid);
       const force = !!w._force; delete w._force;
       loadContrib(d.user, force).then((got) => { if (body.isConnected) { data = got; paint(); } })
         .catch((e) => {

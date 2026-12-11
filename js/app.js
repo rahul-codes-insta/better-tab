@@ -9,7 +9,7 @@ import { buildSettings } from './settings-ui.js';
 import { uiConfirm, uiAlert } from './ui-dialog.js';
 import { createWidgetLayer, WIDGET_TYPES } from './widgets.js';
 import { createSearch, ENGINES } from './search.js';
-import { flip, exit, measure, play, reducedMotion } from './motion.js';
+import { flip, exit, measure, play, reducedMotion, nextFrame } from './motion.js';
 import { openNotes, NOTES_ICON } from './notes.js';
 import { setClock24 } from './timefmt.js';
 import { loadGoogleAccounts } from './google-widget.js';
@@ -290,12 +290,22 @@ const findApp = (id) => profile().apps.find((a) => a.id === id);
 
 let saveTimer = null;
 let selfWrite = false;
+let saveFailShown = false;
 function save() {
   stashClock();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
     selfWrite = true;
-    await store.set({ state });
+    try {
+      await store.set({ state });
+    } catch (e) {
+      // Without this a full storage loses the change silently (quiet-errors treats "quota" as expected).
+      note('could not save settings:', e);
+      if (!saveFailShown) {
+        saveFailShown = true;
+        uiAlert({ title: 'Couldn’t save', message: 'BetterTab couldn’t save your last change. Browser storage may be full: try removing a custom wallpaper or freeing disk space.' });
+      }
+    }
     setTimeout(() => (selfWrite = false), 50);
   }, 60);
 }
@@ -1066,7 +1076,7 @@ const POPULAR = {
   work: [
     ['Gmail', 'https://mail.google.com/'], ['Calendar', 'https://calendar.google.com/'], ['Drive', 'https://drive.google.com/'],
     ['Docs', 'https://docs.google.com/'], ['Sheets', 'https://sheets.google.com/'], ['Notion', 'https://www.notion.so/'],
-    ['Slack', 'https://app.slack.com/'], ['GitHub', 'https://github.com/'], ['Figma', 'https://www.figma.com/'],
+    ['Slack', 'https://app.slack.com/'], ['WhatsApp', 'https://web.whatsapp.com/'], ['GitHub', 'https://github.com/'], ['Figma', 'https://www.figma.com/'],
     ['Claude', 'https://claude.ai/'], ['ChatGPT', 'https://chatgpt.com/'], ['LinkedIn', 'https://www.linkedin.com/'],
     ['Outlook', 'https://outlook.office.com/'], ['Teams', 'https://teams.microsoft.com/'], ['Zoom', 'https://app.zoom.us/'],
     ['Canva', 'https://www.canva.com/'], ['Trello', 'https://trello.com/'],
@@ -1959,7 +1969,9 @@ function applyClockTop(v = currentClockTop()) {
   if (!iw || !ih) { root.setProperty('--clock-top', v + 'vh'); root.removeProperty('--wall-h'); return; }
   const dh = ih * Math.max(W / iw, H / ih);   // the picture's height on screen (object-fit: cover)
   const y = (H - dh) * 0.42;                   // how far it's shifted up (object-position: 50% 42%)
-  root.setProperty('--clock-top', (y + (v / 100) * dh) + 'px');
+  // On short, wide windows the picture overflows a lot and the clock can land above the top edge,
+  // cutting the date off. Keep at least room for the date line.
+  root.setProperty('--clock-top', Math.max(12, y + (v / 100) * dh) + 'px');
   root.setProperty('--wall-h', dh + 'px');
 }
 addEventListener('resize', () => applyClockTop());
@@ -2492,7 +2504,7 @@ function updateContinueEdges() {
   }
 }
 continueRow.addEventListener('scroll', updateContinueEdges, { passive: true });
-new ResizeObserver(updateContinueEdges).observe(continueRow);
+new ResizeObserver(nextFrame(updateContinueEdges)).observe(continueRow);
 new MutationObserver(() => requestAnimationFrame(updateContinueEdges)).observe(continueRow, { childList: true });
 continueRow.addEventListener('wheel', (e) => {
   if (continueRow.scrollWidth <= continueRow.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
@@ -2683,7 +2695,7 @@ function updateWidgetBounds() {
   if (state) widgets.render(); // the grid ends just above the bar
 }
 addEventListener('resize', updateWidgetBounds);
-new ResizeObserver(updateWidgetBounds).observe(dockStack);
+new ResizeObserver(nextFrame(updateWidgetBounds)).observe(dockStack);
 // Opening a tab: the widgets are placed once, with everything around them ready, then fade in.
 let widgetsShown = false;
 function showWidgetsFirst() {

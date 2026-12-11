@@ -16,6 +16,7 @@
 // Widgets snap to the grid unless "Move widgets freely" is on in Settings.
 // api: { save(), setCount(text), settings(), apps }
 import { uiConfirm } from './ui-dialog.js';
+import { nextFrame } from './motion.js';
 import * as P from './pinterest.js';
 import { extraWidgets } from './widgets-more.js';
 import { teamWidgets } from './team-widgets.js';
@@ -230,7 +231,7 @@ export const WIDGET_TYPES = {
         }
         scroller.scrollTop = top;
       }
-      new ResizeObserver(() => fit()).observe(body);
+      new ResizeObserver(nextFrame(() => fit())).observe(body);
 
       function setAdding(on) {
         form.hidden = !on;
@@ -1407,7 +1408,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
       last = h;
       placeMenu(w, null, box);
     };
-    new ResizeObserver(again).observe(box);
+    new ResizeObserver(nextFrame(again)).observe(box);
     addEventListener('resize', () => { last = 0; again(); });
   };
 
