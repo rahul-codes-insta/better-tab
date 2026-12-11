@@ -138,7 +138,12 @@ export async function scanPage(pageUrl) {
     // name belong to that page, not to the app the user asked for.
     const bare = (u) => new URL(u).hostname.replace(/^www\./, '');
     if (bare(base) !== bare(pageUrl)) { result.trusted = false; return result; }
-    const html = await r.text();
+    let html = await r.text();
+    // Only the <head> holds the name and icons. Inline handlers (onload="…" on preload links) never
+    // run in a parsed document, but Chrome still reports each one as a CSP violation, so drop them.
+    const end = html.search(/<\/head\s*>/i);
+    if (end > 0) html = html.slice(0, end);
+    html = html.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
     doc = new DOMParser().parseFromString(html, 'text/html');
   } catch {
     return result;
