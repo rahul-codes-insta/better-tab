@@ -2999,3 +2999,37 @@ body.has-bm-bar.clock-mini .time { top: 60px; } /* the small clock moves down wi
 .tp-head-btn { margin: 4px 8px 0; padding: 3px 10px; border: 1px solid var(--stroke); border-radius: 999px; background: transparent; color: rgba(255,255,255,.8); font: 600 11.5px Inter, system-ui, sans-serif; cursor: pointer; }
 .tp-head-btn:hover { background: rgba(255,255,255,.1); color: #fff; }
 .tp-row[hidden], .tp-sec[hidden] { display: none; }
+
+/* ---------- Glass (Settings → Glass) ----------
+   Every frosted surface is a see-through tint over a blurred, more colourful copy of what's
+   behind it (backdrop-filter: blur + saturate), with a faint light edge. The Glass settings scale
+   those four things together. Nothing here applies until a Glass setting is changed
+   (body.glass-custom), so the default look stays exactly as designed. :where() keeps these rules
+   weak, so widget themes and sticky notes keep their own colours. */
+:root { --g-blur: 26; --g-sat: 1.5; --g-k: 1; --g-shine: .35; }
+:where(body.glass-custom) :is(.widget, .dock, .sr-bar, .sr-results, .sr-menu, .profiles, .round-btn, .watch-card, .menu, dialog.sheet, dialog.settings, dialog.add-sheet) {
+  backdrop-filter: blur(calc(var(--g-blur) * 1px)) saturate(var(--g-sat));
+  -webkit-backdrop-filter: blur(calc(var(--g-blur) * 1px)) saturate(var(--g-sat));
+  border-color: rgba(255,255,255, calc(.04 + var(--g-shine) * .26));
+  border-top-color: rgba(255,255,255, calc(.06 + var(--g-shine) * .5));
+}
+:where(body.glass-custom) .widget { background: rgba(8, 12, 14, min(.95, calc(.55 * var(--g-k)))); }
+:where(body.glass-custom) :is(.dock, .sr-bar, .sr-results, .sr-menu, .profiles, .round-btn) { background: rgba(14, 26, 30, min(.95, calc(.38 * var(--g-k)))); }
+:where(body.glass-custom) .watch-card { background: rgba(14, 26, 30, min(.95, calc(.32 * var(--g-k)))); }
+:where(body.glass-custom) :is(dialog.settings, dialog.add-sheet, dialog.sheet, .menu) { background: rgba(8, 12, 14, min(.95, calc(.65 * var(--g-k)))); }
+/* (pressed buttons, sticky notes and clear widgets keep their own look) */
+:where(body.glass-custom) .round-btn[aria-pressed="true"] { background: #fff; }
+:where(body.glass-custom) .widget.bg-clear { background: transparent; border-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+/* ---------- Glass clock (Settings → Clock → Glass) ----------
+   Liquid glass, not frosted: the digits are clear, showing the wallpaper right behind them, a little
+   brighter and bent near the edges, with a thin light rim and shine where the light catches.
+   All of it is the SVG filter #clockGlass (newtab.html); the text itself only gives the shape. */
+.glass-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+body.clock-glass:not(.clock-mini) .clock {
+  background: none; color: #fff; -webkit-text-fill-color: #fff;
+  filter: url(#clockGlass) drop-shadow(0 8px 30px rgba(0, 10, 14, .22));
+}
+/* a clock colour tints the glass; Dark makes it smoky */
+body.clock-glass.clock-tint #cgTint { flood-color: var(--clock-fill); flood-opacity: .32; }
+body.clock-glass.clock-dark #cgTint { flood-color: #0b0f12; flood-opacity: .38; }

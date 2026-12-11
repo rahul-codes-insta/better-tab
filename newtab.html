@@ -24,6 +24,53 @@
     <div class="clock" id="clock"></div>
   </section>
 
+  <!-- Liquid glass clock (Settings → Clock → Glass), after iOS: the digits are a lens over the wallpaper.
+       The scene bends along their rounded edges (colours splitting a little), reads a touch milky, and
+       catches the light on a thin rim. Lined up, sized and tuned by placeGlassClock in app.js. -->
+  <svg class="glass-defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <filter id="clockGlass" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB" primitiveUnits="userSpaceOnUse">
+      <feImage id="cgWall" preserveAspectRatio="none" result="wall"/>
+      <!-- the glass surface: the digits' shape, rounded over at the edges -->
+      <feGaussianBlur id="cgBump" in="SourceAlpha" stdDeviation="6" result="bump"/>
+      <feColorMatrix in="bump" type="matrix" values="0 0 0 1 0  0 0 0 1 0  0 0 0 1 0  0 0 0 0 1" result="height"/>
+      <!-- its slope across and down (0.5 = flat): which way the light bends -->
+      <feConvolveMatrix id="cgSlopeX" in="height" order="5 1" kernelMatrix="-2 0 0 0 2" divisor="1" bias=".5" preserveAlpha="true" edgeMode="duplicate" result="sx"/>
+      <feConvolveMatrix id="cgSlopeY" in="height" order="1 5" kernelMatrix="-2 0 0 0 2" divisor="1" bias=".5" preserveAlpha="true" edgeMode="duplicate" result="sy"/>
+      <feColorMatrix in="sx" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1" result="sxr"/>
+      <feColorMatrix in="sy" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="syg"/>
+      <feComposite in="sxr" in2="syg" operator="arithmetic" k2="1" k3="1" result="normal"/>
+      <!-- the lens: the scene bends along the edges; red a touch less and blue a touch more (dispersion) -->
+      <feDisplacementMap id="cgBendR" in="wall" in2="normal" scale="30" xChannelSelector="R" yChannelSelector="G" result="bR"/>
+      <feDisplacementMap id="cgBendG" in="wall" in2="normal" scale="30" xChannelSelector="R" yChannelSelector="G" result="bG"/>
+      <feDisplacementMap id="cgBendB" in="wall" in2="normal" scale="30" xChannelSelector="R" yChannelSelector="G" result="bB"/>
+      <feColorMatrix in="bR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1" result="cR"/>
+      <feColorMatrix in="bG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="cG"/>
+      <feColorMatrix in="bB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 0 1" result="cB"/>
+      <feComposite in="cR" in2="cG" operator="arithmetic" k2="1" k3="1" result="cRG"/>
+      <feComposite in="cRG" in2="cB" operator="arithmetic" k2="1" k3="1" result="bent"/>
+      <!-- colour and milk: frosted glass reads lighter than the scene behind it -->
+      <feColorMatrix id="cgSat" in="bent" type="saturate" values="1.2" result="sat"/>
+      <feComponentTransfer in="sat" result="lift">
+        <feFuncR id="cgMilkR" type="linear" slope=".9" intercept=".12"/><feFuncG id="cgMilkG" type="linear" slope=".9" intercept=".12"/><feFuncB id="cgMilkB" type="linear" slope=".9" intercept=".12"/>
+      </feComponentTransfer>
+      <feComposite in="lift" in2="SourceAlpha" operator="in" result="body"/>
+      <feFlood id="cgTint" flood-color="#fff" flood-opacity="0" result="tintc"/>
+      <feComposite in="tintc" in2="body" operator="atop" result="tinted"/>
+      <!-- a soft shade just inside the edge, where the glass bends the light away -->
+      <feMorphology id="cgErode" in="SourceAlpha" operator="erode" radius="2" result="inner"/>
+      <feComposite in="SourceAlpha" in2="inner" operator="out" result="edge"/>
+      <feGaussianBlur id="cgShadeBlur" in="edge" stdDeviation="4" result="edgeSoft"/>
+      <feColorMatrix id="cgShade" in="edgeSoft" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .22 0" result="shade0"/>
+      <feComposite in="shade0" in2="SourceAlpha" operator="in" result="shade"/>
+      <!-- the light: a thin bright rim, brightest where it faces the light and on the far side (like iOS glass) -->
+      <feColorMatrix id="cgRim" in="edge" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .35 0" result="rim"/>
+      <feSpecularLighting id="cgSpec1" in="bump" surfaceScale="6" specularConstant="1.1" specularExponent="24" lighting-color="#fff" result="s1"><feDistantLight id="cgLight1" azimuth="225" elevation="35"/></feSpecularLighting>
+      <feComposite in="s1" in2="SourceAlpha" operator="in" result="shine1"/>
+      <feSpecularLighting id="cgSpec2" in="bump" surfaceScale="6" specularConstant=".55" specularExponent="30" lighting-color="#fff" result="s2"><feDistantLight id="cgLight2" azimuth="45" elevation="38"/></feSpecularLighting>
+      <feComposite in="s2" in2="SourceAlpha" operator="in" result="shine2"/>
+      <feMerge><feMergeNode in="tinted"/><feMergeNode in="shade"/><feMergeNode in="rim"/><feMergeNode in="shine1"/><feMergeNode in="shine2"/></feMerge>
+    </filter>
+  </svg>
   <img class="wall wall-fg" id="wallFg" alt="" draggable="false">
   <div class="night-shade"></div>
 
