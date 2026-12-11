@@ -1535,7 +1535,7 @@ const SETTINGS = [
       },
       {
         type: 'toggle', key: 'clockSeconds', label: 'Show seconds',
-        hint: () => (state.settings.clockMini ? 'Only with the big clock' : 'Smaller, after the minutes'),
+        hint: () => (state.settings.clockMini ? 'Only with the big clock' : 'Like 11:53:07'),
         onChange: () => { lastMinute = ''; },
       },
       {

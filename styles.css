@@ -2892,7 +2892,7 @@ body.clock-fade-off:not(.clock-mini) .clock { -webkit-mask-image: none; mask-ima
 .bt-recover-btns button.primary { background: #fff; color: #111; }
 
 /* ---------- clock seconds ---------- */
-.clock .clock-sec { font-size: .38em; letter-spacing: 0; margin-left: .04em; vertical-align: .1em; }
+.clock .clock-sec { font-size: 1em; }
 
 /* ---------- minimal look: controls appear when you point at them or tab to them ---------- */
 body.minimal .topbar > *, body.minimal .dock-fixed { opacity: 0; transition: opacity .35s var(--ease); }
