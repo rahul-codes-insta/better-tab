@@ -5,6 +5,19 @@ export const LATER_KEY = 'later';
 const LATER_MAX = 200;
 const isWeb = (u) => /^https?:\/\//i.test(u || '');
 
+/**
+ * True when an address typed into a "site" field names a scheme other than http(s), like
+ * javascript:, chrome: or javascript:123@evil.example. A plain host with a port ("gitlab.example.com:8443",
+ * "example.com:", "localhost:8080/x") is not a scheme: those get https:// added.
+ */
+export function isOtherScheme(input) {
+  const s = String(input || '').trim();
+  if (/^https?:\/\//i.test(s)) return false;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) return false;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return true; // chrome://, file:///, …
+  return !/^[a-z0-9.-]+:\d*(?:[/?#]|$)/i.test(s); // host, colon, optional port digits, then path or end
+}
+
 /** Saved for later, from a backup or sync: keep only well-formed web links. */
 export function cleanLater(v) {
   if (!Array.isArray(v)) return null;

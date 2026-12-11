@@ -76,7 +76,13 @@
       W.put({ [CARDS_KEY]: cards });
     }, 1000);
   }
-  loaded.then(() => { learn(); setInterval(() => { if (!document.hidden) learn(); }, 4000); });
+  // Card scans only while the tab is visible; it catches up the moment it's shown.
+  const learnIfShown = () => { if (!document.hidden) learn(); };
+  loaded.then(() => {
+    learnIfShown();
+    setInterval(learnIfShown, 4000);
+    document.addEventListener('visibilitychange', learnIfShown);
+  });
 
   /* ---------- 3. what the player itself shows ---------- */
   // "S20 E81" text that isn't inside a card link (cards are links).
@@ -108,7 +114,7 @@
     key: () => location.pathname + location.search,
     async describe() {
       await loaded;
-      learn(); // pick up cards on the watch page itself (episode lists)
+      if (!document.hidden) learn(); // pick up cards on the watch page itself (episode lists); in a hidden tab, what was learned while it showed
       const p = parse(location.href);
       if (!p) return null;
       const card = cards[p.id] || {};

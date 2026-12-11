@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const { normalizeUrl } = await import('../js/icons.js');
-const { checkBackup, cleanLater, modeForTime } = await import('../js/logic.js');
+const { checkBackup, cleanLater, modeForTime, isOtherScheme } = await import('../js/logic.js');
 
 /* ---------- normalizeUrl ---------- */
 
@@ -119,4 +119,18 @@ test('schedule: hours across midnight', () => {
   assert.equal(modeForTime(night, at(1, 23)), 'work');
   assert.equal(modeForTime(night, at(1, 3)), 'work');
   assert.equal(modeForTime(night, at(1, 12)), 'chill');
+});
+
+/* ---------- isOtherScheme (GitLab / Jira address fields) ---------- */
+
+test('isOtherScheme flags non-web schemes, including ones followed by digits', () => {
+  for (const bad of ['javascript:alert(1)', 'chrome://extensions', 'javascript:123@evil.example', 'data:text/html,x', 'file:///C:/x']) {
+    assert.equal(isOtherScheme(bad), true, bad);
+  }
+});
+
+test('isOtherScheme lets web addresses and host:port through', () => {
+  for (const ok of ['https://gitlab.com', 'http://jira.local', 'gitlab.example.com:8443', 'example.com:', 'localhost:8080/x', 'gitlab.com', '']) {
+    assert.equal(isOtherScheme(ok), false, ok);
+  }
 });
