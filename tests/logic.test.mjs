@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const { normalizeUrl } = await import('../js/icons.js');
-const { checkBackup, cleanLater, modeForTime, isOtherScheme } = await import('../js/logic.js');
+const { checkBackup, cleanLater, modeForTime, isOtherScheme, inertHtml } = await import('../js/logic.js');
 
 /* ---------- normalizeUrl ---------- */
 
@@ -133,4 +133,22 @@ test('isOtherScheme lets web addresses and host:port through', () => {
   for (const ok of ['https://gitlab.com', 'http://jira.local', 'gitlab.example.com:8443', 'example.com:', 'localhost:8080/x', 'gitlab.com', '']) {
     assert.equal(isOtherScheme(ok), false, ok);
   }
+});
+
+/* ---------- inertHtml (fetched pages, before DOMParser) ---------- */
+
+test('inertHtml removes inline handlers in every quoting style', () => {
+  const out = inertHtml(`<link rel=preload href=a.css onload="this.rel='stylesheet'"><img src=x onerror='go()'><body onLoad=start()>`);
+  assert.doesNotMatch(out, /\bon[a-z]+\s*=/i);
+  assert.match(out, /href=a\.css/);
+});
+
+test('inertHtml keeps only the head when asked', () => {
+  const out = inertHtml('<head><title>T</title><meta property="og:image" content="i.jpg"></head><body onload=x()>B</body>', { headOnly: true });
+  assert.match(out, /og:image/);
+  assert.doesNotMatch(out, /<body|B<\/body>/);
+});
+
+test('inertHtml leaves words that only start with "on" alone', () => {
+  assert.equal(inertHtml('<p class="one">online</p>'), '<p class="one">online</p>');
 });

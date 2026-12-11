@@ -18,6 +18,17 @@ export function isOtherScheme(input) {
   return !/^[a-z0-9.-]+:\d*(?:[/?#]|$)/i.test(s); // host, colon, optional port digits, then path or end
 }
 
+/**
+ * Fetched HTML, ready for DOMParser: inline handlers (onload="…", onerror=…) removed. They never run
+ * in a parsed document, but Chrome still reports each one as a CSP violation on chrome://extensions.
+ * With headOnly, just the <head> (names, icons and meta tags live there).
+ */
+export function inertHtml(html, { headOnly = false } = {}) {
+  let s = String(html || '');
+  if (headOnly) { const end = s.search(/<\/head\s*>/i); if (end > 0) s = s.slice(0, end); }
+  return s.replace(/\son[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)/gi, '');
+}
+
 /** Saved for later, from a backup or sync: keep only well-formed web links. */
 export function cleanLater(v) {
   if (!Array.isArray(v)) return null;

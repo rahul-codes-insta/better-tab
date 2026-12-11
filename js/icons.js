@@ -18,6 +18,8 @@
 // Anything with transparency, or too small to fill a tile, is placed on an
 // opaque rounded-square background so every icon looks like an app icon.
 
+import { inertHtml } from './logic.js';
+
 const SIZE = 256;
 const hasChrome = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL;
 
@@ -138,13 +140,7 @@ export async function scanPage(pageUrl) {
     // name belong to that page, not to the app the user asked for.
     const bare = (u) => new URL(u).hostname.replace(/^www\./, '');
     if (bare(base) !== bare(pageUrl)) { result.trusted = false; return result; }
-    let html = await r.text();
-    // Only the <head> holds the name and icons. Inline handlers (onload="…" on preload links) never
-    // run in a parsed document, but Chrome still reports each one as a CSP violation, so drop them.
-    const end = html.search(/<\/head\s*>/i);
-    if (end > 0) html = html.slice(0, end);
-    html = html.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-    doc = new DOMParser().parseFromString(html, 'text/html');
+    doc = new DOMParser().parseFromString(inertHtml(await r.text(), { headOnly: true }), 'text/html');
   } catch {
     return result;
   }

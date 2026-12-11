@@ -1,6 +1,7 @@
 // Pomodoro, quick capture, calendar, calendar agenda, and the day weather card.
 import { uiConfirm } from './ui-dialog.js';
 import { nextFrame } from './motion.js';
+import { inertHtml } from './logic.js';
 import * as store from './store.js';
 import { openNotes, listNotes, titleOf, snippetOf, when, NOTES_LOGO } from './notes.js';
 import { fetchForecast, searchCities, currentPosition, iconSvg, iconColor, skyOf, describe, kindOf } from './weather.js';
@@ -140,7 +141,7 @@ async function loadContrib(user, force = false) {
   const r = await fetch(`https://github.com/users/${encodeURIComponent(user)}/contributions`, { credentials: 'omit' });
   if (r.status === 404) throw new Error('No GitHub user with that name.');
   if (!r.ok) throw new Error('Couldn’t reach GitHub.');
-  const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+  const doc = new DOMParser().parseFromString(inertHtml(await r.text()), 'text/html');
   const days = [...doc.querySelectorAll('[data-date][data-level]')]
     .map((td) => ({ date: td.getAttribute('data-date'), level: +td.getAttribute('data-level') || 0 }))
     .sort((a, b) => (a.date < b.date ? -1 : 1));
