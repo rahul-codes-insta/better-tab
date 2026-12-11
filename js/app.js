@@ -15,6 +15,7 @@ import { setClock24 } from './timefmt.js';
 import { loadGoogleAccounts } from './google-widget.js';
 import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
 import { canUpdateInPlace, installUpdate, forgetFolder, folderName, JUST_UPDATED } from './updater.js';
+import { initExtras, applyExtras, permToggle, cleanLater, LATER_KEY, syncPush, syncPull, syncInfo } from './extras.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
 
 // Built-in Notes app: a tile like any other, opening the notes overlay (newtab.html#notes).
@@ -57,7 +58,19 @@ const DEFAULT_SETTINGS = {
   clockCustom: '#ffb36b',  // the colour picker's choice
   wallBlur: 0,             // 0–20: how much the wallpaper is blurred
   clockFade: 0,            // 0–100: how much the clock fades out toward its bottom
+  clockSeconds: false,     // show seconds, smaller, after the minutes
+  minimalUI: false,        // hide the top-bar and dock buttons until you point at them
+  bookmarksBar: false,     // Chrome's bookmarks bar under the top bar (optional permission)
+  tabsPanel: false,        // top-bar button: Saved for later, open tabs, recently closed
+  laterMenu: false,        // right-click "Save for later" (optional permission)
+  modeSchedule: false,     // switch to Work on weekdays during work hours, Chill otherwise
+  scheduleStart: 9,        // work hours, 0–23
+  scheduleEnd: 18,
+  scheduleLast: '',        // the mode the schedule last chose, so a manual switch sticks until the next change
 };
+
+// "9 am" or "09:00", following the clock's 12/24-hour choice (mode schedule).
+const hourName = (h) => { h = Number(h) || 0; return state.settings.clock24 ? String(h).padStart(2, '0') + ':00' : `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`; };
 
 // Services that can show a "Keep watching" card. To add one: a content-script
 // adapter (js/watch-<id>.js) plus an entry here.
@@ -105,7 +118,8 @@ function loadClock(st = state) {
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
+const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck',
+  'modeSchedule', 'scheduleStart', 'scheduleEnd', 'scheduleLast', 'bookmarksBar', 'tabsPanel', 'laterMenu', 'minimalUI'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -213,6 +227,7 @@ function applyTypeStyle() {
   setClock24(st.clock24); // widgets, weather and Notes follow the clock's 12/24-hour choice
   root.setProperty('--bar-scale', st.barScale / 100);
   document.body.classList.toggle('clock-mini', !!st.clockMini);
+  document.body.classList.toggle('minimal', !!st.minimalUI);
   applyClockColor();
   if (typeof updateArrows === 'function') requestAnimationFrame(updateArrows);
   if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
@@ -336,11 +351,16 @@ function tick() {
   const m = String(now.getMinutes()).padStart(2, '0');
   if (!state.settings.clock24) h = h % 12 || 12;
   const hh = state.settings.clock24 ? String(h).padStart(2, '0') : String(h);
-  const key = hh + ':' + m;
+  const secs = !!state.settings.clockSeconds && !state.settings.clockMini;
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  const key = hh + ':' + m + (secs ? ':' + ss : '');
   if (key !== lastMinute) {
+    const newMinute = !lastMinute.startsWith(hh + ':' + m);
     lastMinute = key;
-    clockEl.textContent = `${hh}:${m}`;
-    dateEl.textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    if (secs) clockEl.innerHTML = `${hh}:${m}<span class="clock-sec">:${ss}</span>`;
+    else clockEl.textContent = `${hh}:${m}`;
+    if (newMinute && booted) applySchedule();
+    if (newMinute) dateEl.textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
     document.title = 'New Tab';
     if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
   }
@@ -441,7 +461,7 @@ function fitTopbar() {
     : [[], ['tb-compact'], ['tb-compact', 'tb-no-night'], ['tb-compact', 'tb-no-night', 'tb-no-widgets']];
   const fits = (lv) => {
     const left = lv.includes('tb-compact') ? smallNav : fullNav;
-    const nBtn = (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1);
+    const nBtn = (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1) + ($('#tabsBtn')?.hidden === false ? 1 : 0);
     const right = nBtn ? nBtn * btn + (nBtn - 1) * btnGap : 0;
     if (!mini) return pad + left + room + right + pad <= W;
     const cw = lv.includes('tb-no-date') ? timeOnly : withDate;
@@ -478,6 +498,36 @@ function glideDockWidth(fromW) {
     updateArrows();
   }, 520);
 }
+/* ---------- mode schedule ---------- */
+// Work on weekdays during work hours, Chill the rest of the time. It only switches when its choice
+// changes (e.g. at 9:00 on Monday), so picking a mode by hand sticks until the next change.
+function scheduledMode(now = new Date()) {
+  const st = state.settings;
+  const day = now.getDay(), h = now.getHours();
+  const a = Number(st.scheduleStart) || 0, b = Number(st.scheduleEnd) || 0;
+  const inHours = a <= b ? h >= a && h < b : h >= a || h < b; // also allows night shifts like 22–6
+  return day >= 1 && day <= 5 && inHours ? 'work' : 'chill';
+}
+function scheduleUsable() {
+  return !!state.settings.modeSchedule && modesOn()
+    && state.profiles.some((p) => p.id === 'work') && state.profiles.some((p) => p.id === 'chill');
+}
+/** At startup (instant) or each minute (animated). */
+function applySchedule({ instant = false } = {}) {
+  if (!scheduleUsable()) return;
+  const want = scheduledMode();
+  if (want === state.settings.scheduleLast) return;
+  state.settings.scheduleLast = want;
+  if (want === state.activeProfile) { save(); return; }
+  if (!instant) { switchMode(want); return; }
+  const prev = state.activeProfile;
+  stashClock();
+  state.activeProfile = want;
+  if (state.settings.splitModes) { swapSettings(state, prev, want); state.settings.scheduleLast = want; }
+  loadClock();
+  save();
+}
+
 async function switchMode(id) {
   if (id === state.activeProfile || switching) return;
   switching = true;
@@ -1484,6 +1534,11 @@ const SETTINGS = [
         onChange: (v) => { setClock24(v); lastMinute = ''; widgets.reset(); },
       },
       {
+        type: 'toggle', key: 'clockSeconds', label: 'Show seconds',
+        hint: () => (state.settings.clockMini ? 'Only with the big clock' : 'Smaller, after the minutes'),
+        onChange: () => { lastMinute = ''; },
+      },
+      {
         type: 'toggle', label: 'Show date', advanced: true, hint: 'The day and date above the time',
         get: () => state.settings.showDate !== false, set: (v) => { state.settings.showDate = v; save(); }, onChange: () => applyTypeStyle(),
       },
@@ -1674,6 +1729,40 @@ const SETTINGS = [
         get: () => !!state.settings.splitModes,
         set: (v) => { setSplitModes(v); syncAdvanced(); },
       },
+      {
+        type: 'toggle', label: 'Switch by schedule', when: modesOn,
+        hint: () => `Work on weekdays from ${hourName(state.settings.scheduleStart)} to ${hourName(state.settings.scheduleEnd)}, Chill otherwise. Switching by hand lasts until the next change.`,
+        get: () => !!state.settings.modeSchedule,
+        set: (v) => { state.settings.modeSchedule = v; state.settings.scheduleLast = ''; save(); if (v) applySchedule(); },
+      },
+      {
+        type: 'slider', label: 'Work starts', when: () => modesOn() && !!state.settings.modeSchedule, min: 0, max: 23, step: 1, format: hourName,
+        get: () => state.settings.scheduleStart, set: (v) => { state.settings.scheduleStart = +v; state.settings.scheduleLast = ''; save(); applySchedule(); },
+      },
+      {
+        type: 'slider', label: 'Work ends', when: () => modesOn() && !!state.settings.modeSchedule, min: 0, max: 23, step: 1, format: hourName,
+        get: () => state.settings.scheduleEnd, set: (v) => { state.settings.scheduleEnd = +v; state.settings.scheduleLast = ''; save(); applySchedule(); },
+      },
+    ],
+  },
+  {
+    id: 'extras',
+    title: 'Extras',
+    icon: ICON.bar,
+    summary: () => [state.settings.minimalUI && 'Minimal', state.settings.bookmarksBar && 'Bookmarks', state.settings.tabsPanel && 'Tabs panel'].filter(Boolean).join(' · ') || 'Minimal look, bookmarks, tabs',
+    items: [
+      {
+        type: 'toggle', key: 'minimalUI', label: 'Minimal look',
+        hint: 'Hides the mode switch, top-right buttons, Settings and + until you point at them or use Tab',
+        onChange: () => applyTypeStyle(),
+      },
+      permToggle('bookmarksBar', ['bookmarks'], 'Bookmarks bar', 'Your Chrome bookmarks bar, under the top bar. Asks to read your bookmarks.', () => applyExtras()),
+      {
+        type: 'toggle', key: 'tabsPanel', label: 'Tabs panel',
+        hint: 'A top-right button with Saved for later, your open tabs and recently closed tabs',
+        onChange: () => { applyExtras(); fitTopbar(); },
+      },
+      permToggle('laterMenu', ['contextMenus'], 'Save for later from the right-click menu', 'Adds “Save page for later” and “Save link for later” when you right-click a page'),
     ],
   },
   {
@@ -1686,8 +1775,19 @@ const SETTINGS = [
       {
         type: 'buttons', label: 'Backup file', hint: 'Apps, modes and settings (not wallpapers)',
         buttons: [
-          { label: 'Export', onClick: exportBackup },
+          { label: 'Export', onClick: () => exportBackup() },
           { label: 'Import', file: true, accept: 'application/json', onFile: importBackup },
+        ],
+      },
+      {
+        type: 'buttons', label: 'Backup with wallpapers', hint: 'Also your own wallpapers. The file can be large.',
+        buttons: [{ label: 'Export with wallpapers', onClick: (btn) => exportBackup({ walls: true, btn }) }],
+      },
+      {
+        type: 'buttons', label: 'Chrome sync', hint: () => syncHint,
+        buttons: [
+          { label: 'Save to sync', onClick: syncSave },
+          { label: 'Restore', onClick: syncRestore },
         ],
       },
       {
@@ -1765,8 +1865,42 @@ async function resetClock() {
   save(); widgets.reset(); settingsUI.refresh();
 }
 
-async function exportBackup() {
+const blobToData = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+/** Your own wallpapers, with their pictures as data: URLs (Blobs can't go in JSON). */
+async function wallpapersForBackup() {
+  const out = [];
+  for (const w of await listWallpapers()) {
+    const rec = {};
+    for (const [k, v] of Object.entries(w)) {
+      if (v instanceof Blob) rec[k] = { blob: await blobToData(v) };
+      else if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) rec[k] = v;
+    }
+    out.push(rec);
+  }
+  return out;
+}
+/** Only pictures come back as Blobs; anything else that claims to be one is dropped. */
+async function restoreWallpapers(list) {
+  if (!Array.isArray(list)) return;
+  for (const w of list.slice(0, 100)) {
+    if (!w || typeof w.id !== 'string' || !w.id || w.id.length > 80) continue;
+    const rec = {};
+    let ok = true;
+    for (const [k, v] of Object.entries(w)) {
+      if (v && typeof v === 'object') {
+        if (typeof v.blob !== 'string' || !/^data:image\/(jpeg|png|webp|gif);base64,/.test(v.blob)) { ok = false; break; }
+        rec[k] = await (await fetch(v.blob)).blob();
+      } else if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) rec[k] = v;
+    }
+    if (ok && rec.bg instanceof Blob) await putWallpaper(rec).catch(() => {});
+  }
+}
+async function exportBackup({ walls = false, btn = null } = {}) {
+  const label = btn?.textContent;
+  if (btn) btn.textContent = 'Preparing…';
   const all = await store.getAll();
+  if (walls) all.wallpapers = await wallpapersForBackup().catch(() => []);
+  if (btn) btn.textContent = label;
   for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
   // The Events widget's calendar link is a secret address (anyone with it can read the calendar):
   // it stays on this computer too. After a restore, the widget asks to connect again.
@@ -1820,6 +1954,8 @@ function checkBackup(data) {
   if (obj(data.notes) && Array.isArray(data.notes.list)) {
     out.notes = { ...data.notes, list: data.notes.list.filter((n) => obj(n) && typeof n.id === 'string') };
   }
+  const later = cleanLater(data[LATER_KEY]);
+  if (later) out[LATER_KEY] = later;
   for (const [k, v] of Object.entries(data)) {
     if (/^icon:[\w-]{1,60}$/.test(k) && typeof v === 'string' && v.startsWith('data:image/') && v.length < 3e6) out[k] = v;
   }
@@ -1827,13 +1963,47 @@ function checkBackup(data) {
 }
 
 async function importBackup(file) {
-  let data;
+  let data, raw;
   try {
-    data = checkBackup(JSON.parse(await file.text()));
+    raw = JSON.parse(await file.text());
+    data = checkBackup(raw);
   } catch {
     uiAlert({ title: 'Can’t import this file', message: 'That file isn’t a backup from this new tab page, or it’s damaged. Choose a file made with Export.' });
     return;
   }
+  await store.set(data);
+  await restoreWallpapers(raw.wallpapers).catch(() => {});
+  location.reload();
+}
+
+/* ---------- Chrome sync ---------- */
+let syncHint = 'Keep a copy of your apps, modes and settings in your Google account';
+syncInfo().then((t) => { if (t) syncHint = `Last saved to sync ${new Date(t).toLocaleString()}`; });
+async function syncPayload() {
+  const st = JSON.parse(JSON.stringify(state));
+  // Same as Export: the Events widget's secret calendar link stays on this computer.
+  for (const p of st.profiles || []) for (const w of p.widgets || []) if (w.type === 'agenda' && w.data?.url) delete w.data.url;
+  const later = (await store.get(LATER_KEY))[LATER_KEY];
+  return { betterTab: 1, state: st, ...(Array.isArray(later) ? { [LATER_KEY]: later.slice(0, 50) } : {}) };
+}
+async function syncSave(btn) {
+  btn.textContent = 'Saving…';
+  try {
+    await syncPush(await syncPayload());
+    syncHint = `Saved to sync ${new Date().toLocaleString()}. Restore it in BetterTab on another computer.`;
+  } catch (e) {
+    uiAlert({ title: 'Couldn’t save to Chrome sync', message: e.message || 'Try again later.' });
+  }
+  btn.textContent = 'Save to sync';
+  settingsUI.refresh();
+}
+async function syncRestore() {
+  let got;
+  try { got = await syncPull(); } catch (e) { uiAlert({ title: 'Couldn’t read Chrome sync', message: e.message || 'Try again later.' }); return; }
+  if (!got) { uiAlert({ title: 'Nothing in Chrome sync yet', message: 'Use Save to sync on the computer whose setup you want first.' }); return; }
+  if (!(await uiConfirm({ title: 'Restore from Chrome sync?', message: `Replaces this computer’s apps, modes and settings with the copy saved ${new Date(got.at).toLocaleString()}. Notes and wallpapers stay.`, confirmLabel: 'Restore' }))) return;
+  let data;
+  try { data = checkBackup(got.data); } catch { uiAlert({ title: 'Can’t restore', message: 'The copy in Chrome sync is damaged. Save it again from the other computer.' }); return; }
   await store.set(data);
   location.reload();
 }
@@ -2855,8 +3025,11 @@ async function boot() {
   if (state !== got.state || firstNotes) await store.set({ state });
   // Load every mode's icons before widgets draw, so app folders show real icons, not letters.
   await loadIcons(state.profiles.flatMap((p) => p.apps));
+  applySchedule({ instant: true });
   document.body.dataset.mode = state.activeProfile;
   applyTypeStyle();
+  // Before Settings: its Extras toggles read their state through initExtras' context.
+  initExtras({ settings: () => state.settings, save, refreshSettings: () => settingsUI?.refresh(), fitTopbar: () => fitTopbar() });
   initSettings();
   applyWallpaper();
   applyNight();
@@ -2902,6 +3075,7 @@ async function boot() {
     applyNight();
     applyWidgetsShown();
     applySearchOn();
+    applyExtras();
     searchUI.refresh();
     renderProfiles();
     if (!document.activeElement?.closest?.('.widget')) widgets.reset();

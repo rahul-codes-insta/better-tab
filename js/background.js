@@ -45,3 +45,47 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   readGmailSlot(Number(msg.u) | 0).then(reply);
   return true; // reply comes later
 });
+
+/* ---------- Save for later (right-click menu) ---------- */
+// Only once "Save for later from the right-click menu" is on in Settings → Extras, which grants the
+// optional contextMenus permission. The list lives in chrome.storage.local under "later", and the
+// Tabs panel on the new tab shows it.
+const LATER_KEY = 'later';
+let laterClicks = false;
+
+async function saveForLater(url, title) {
+  if (!/^https?:\/\//i.test(url || '')) return;
+  const got = await chrome.storage.local.get(LATER_KEY);
+  const list = (Array.isArray(got[LATER_KEY]) ? got[LATER_KEY] : []).filter((x) => x.url !== url);
+  list.unshift({ url, title: String(title || '').slice(0, 300), at: Date.now() });
+  await chrome.storage.local.set({ [LATER_KEY]: list.slice(0, 200) });
+}
+
+async function setupLaterMenu() {
+  if (!chrome.contextMenus) return; // permission not granted
+  const { state } = await chrome.storage.local.get('state');
+  await chrome.contextMenus.removeAll();
+  if (!state?.settings?.laterMenu) return;
+  chrome.contextMenus.create({ id: 'bt-later-page', title: 'Save page for later in BetterTab', contexts: ['page'], documentUrlPatterns: ['http://*/*', 'https://*/*'] });
+  chrome.contextMenus.create({ id: 'bt-later-link', title: 'Save link for later in BetterTab', contexts: ['link'], targetUrlPatterns: ['http://*/*', 'https://*/*'] });
+}
+// Registered straight away when the worker starts, so a click that woke it isn't missed.
+function listenLaterClicks() {
+  if (laterClicks || !chrome.contextMenus) return;
+  laterClicks = true;
+  chrome.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId === 'bt-later-link') saveForLater(info.linkUrl, info.selectionText || info.linkUrl);
+    else if (info.menuItemId === 'bt-later-page') saveForLater(info.pageUrl || tab?.url, tab?.title);
+  });
+}
+try {
+  listenLaterClicks();
+  if (chrome.contextMenus) setupLaterMenu().catch(() => {});
+  chrome.permissions?.onAdded.addListener(() => { listenLaterClicks(); setupLaterMenu().catch(() => {}); });
+  chrome.runtime.onInstalled.addListener(() => setupLaterMenu().catch(() => {}));
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.state) return;
+    const was = !!changes.state.oldValue?.settings?.laterMenu, now = !!changes.state.newValue?.settings?.laterMenu;
+    if (was !== now) setupLaterMenu().catch(() => {});
+  });
+} catch { /* menus not available */ }
