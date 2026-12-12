@@ -1,0 +1,171 @@
+// On-screen layout editing: "Move & resize" (Settings → App bar, or Alt+E).
+//
+// A frame is drawn over the clock, the search and the app bar. Drag a frame to move that part, drag
+// its corner to resize it. Each change is saved to the same settings the sliders use, so the two
+// always agree:
+//   clock    → its position on this wallpaper (Clock → Position), clockDX (sideways), clockScale
+//   search   → searchPlace 'own', searchPos / searchX (searchAlign 'free'), searchScale
+//   app bar  → dockPos / dockX (dockAlign 'free'), barScale
+// Widgets already move and resize on their own, so they're left as they are.
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+let ctx = null;
+let root = null;
+let raf = 0;
+
+const PARTS = [
+  {
+    id: 'clock', label: 'Clock',
+    el: () => document.getElementById('clock'),
+    shown: () => !ctx.settings().clockMini,
+    start: () => ({ top: ctx.clockTop(), dx: +(ctx.settings().clockDX || 0), scale: +ctx.settings().clockScale || 100, wallH: ctx.wallHeight() }),
+    move: (s0, dx, dy) => {
+      ctx.settings().clockDX = clamp(s0.dx + (dx / innerWidth) * 100, -45, 45);
+      ctx.setClockTop(clamp(s0.top + (dy / s0.wallH) * 100, 2, 40));
+    },
+    resize: (s0, k) => { ctx.settings().clockScale = Math.round(clamp(s0.scale * k, 50, 150)); },
+  },
+  {
+    id: 'search', label: 'Search',
+    el: () => document.querySelector('#search .sr-bar') || document.getElementById('search'),
+    shown: () => { const s = document.getElementById('search'); return !!s && !s.hidden; },
+    start: (r) => ({ cx: r.left + r.width / 2, bottom: r.bottom, scale: +ctx.settings().searchScale || 100 }),
+    move: (s0, dx, dy) => {
+      const st = ctx.settings();
+      st.searchPlace = 'own';
+      st.searchAlign = 'free';
+      st.searchX = clamp(((s0.cx + dx) / innerWidth) * 100, 3, 97);
+      st.searchPos = clamp(((innerHeight - (s0.bottom + dy)) / innerHeight) * 100, 2, 85);
+    },
+    resize: (s0, k) => { ctx.settings().searchScale = Math.round(clamp(s0.scale * k, 70, 160)); },
+  },
+  {
+    id: 'dock', label: 'App bar',
+    el: () => document.getElementById('dock'),
+    shown: () => true,
+    start: (r) => ({ cx: r.left + r.width / 2, bottom: r.bottom, scale: +ctx.settings().barScale || 100 }),
+    move: (s0, dx, dy) => {
+      const st = ctx.settings();
+      st.dockAlign = 'free';
+      st.dockX = clamp(((s0.cx + dx) / innerWidth) * 100, 3, 97);
+      st.dockPos = clamp(((innerHeight - (s0.bottom + dy)) / innerHeight) * 100, 2, 80);
+    },
+    resize: (s0, k) => { ctx.settings().barScale = Math.round(clamp(s0.scale * k, 70, 150)); },
+  },
+];
+
+function frame(part) {
+  const f = document.createElement('div');
+  f.className = 'le-frame';
+  f.dataset.part = part.id;
+  f.tabIndex = 0;
+  f.setAttribute('role', 'button');
+  f.setAttribute('aria-label', `${part.label}: drag to move, arrow keys to nudge, Shift with arrows to resize`);
+  f.innerHTML = '<span class="le-label"></span><span class="le-grip" aria-hidden="true"></span>';
+  f.querySelector('.le-label').textContent = part.label;
+
+  const drag = (e, mode) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const el = part.el();
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const s0 = part.start(r);
+    const x0 = e.clientX, y0 = e.clientY;
+    const diag0 = Math.hypot(r.width, r.height) || 1;
+    f.setPointerCapture(e.pointerId);
+    f.classList.add('active');
+    const onMove = (ev) => {
+      const dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (mode === 'move') part.move(s0, dx, dy);
+      else part.resize(s0, (diag0 + (dx + dy) / Math.SQRT2) / diag0); // pulling the corner outward grows it
+      ctx.apply();
+    };
+    const onUp = () => {
+      f.removeEventListener('pointermove', onMove);
+      f.removeEventListener('pointerup', onUp);
+      f.removeEventListener('pointercancel', onUp);
+      f.classList.remove('active');
+      ctx.save();
+      ctx.moved();
+    };
+    f.addEventListener('pointermove', onMove);
+    f.addEventListener('pointerup', onUp);
+    f.addEventListener('pointercancel', onUp);
+  };
+  f.addEventListener('pointerdown', (e) => { if (e.button === 0 && !e.target.closest('.le-grip')) drag(e, 'move'); });
+  f.querySelector('.le-grip').addEventListener('pointerdown', (e) => { if (e.button === 0) drag(e, 'resize'); });
+
+  // Keyboard: arrows nudge by 1% (Alt: 0.2%), Shift + arrows resize.
+  f.addEventListener('keydown', (e) => {
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    const el = part.el();
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const s0 = part.start(r);
+    const step = e.altKey ? 0.002 : 0.01;
+    if (e.shiftKey) part.resize(s0, 1 + (dir[0] - dir[1]) * (e.altKey ? 0.01 : 0.04));
+    else part.move(s0, dir[0] * innerWidth * step, dir[1] * innerHeight * step);
+    ctx.apply();
+    ctx.save();
+    ctx.moved();
+  });
+  return f;
+}
+
+function track() {
+  if (!root) return;
+  for (const part of PARTS) {
+    const f = root.querySelector(`.le-frame[data-part="${part.id}"]`);
+    const el = part.el();
+    const on = part.shown() && el && el.offsetParent !== null;
+    f.hidden = !on;
+    if (!on) continue;
+    const r = el.getBoundingClientRect();
+    const pad = 8;
+    Object.assign(f.style, { left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px' });
+  }
+  raf = requestAnimationFrame(track);
+}
+
+export function isEditing() { return !!root; }
+
+export function startLayoutEdit() {
+  if (root || !ctx) return;
+  ctx.beforeStart?.();
+  root = document.createElement('div');
+  root.className = 'layout-edit';
+  root.setAttribute('role', 'region');
+  root.setAttribute('aria-label', 'Move and resize');
+  const bar = document.createElement('div');
+  bar.className = 'le-bar';
+  bar.innerHTML = `<span class="le-tip">Drag to move · corner to resize · arrow keys work too</span>
+    <button type="button" class="le-btn" data-k="reset">Reset</button>
+    <button type="button" class="le-btn primary" data-k="done">Done</button>`;
+  bar.querySelector('[data-k="done"]').addEventListener('click', stopLayoutEdit);
+  bar.querySelector('[data-k="reset"]').addEventListener('click', () => { ctx.reset(); });
+  root.append(bar, ...PARTS.map(frame));
+  document.body.append(root);
+  document.body.classList.add('layout-editing');
+  track();
+  root.querySelector('.le-frame:not([hidden])')?.focus();
+}
+
+export function stopLayoutEdit() {
+  if (!root) return;
+  cancelAnimationFrame(raf);
+  root.remove();
+  root = null;
+  document.body.classList.remove('layout-editing');
+  ctx.save();
+}
+
+export function initLayoutEdit(c) {
+  ctx = c;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && root) { e.preventDefault(); stopLayoutEdit(); }
+  });
+}

@@ -133,7 +133,7 @@ export function buildSettings(container, sections, ctx) {
     },
 
     buttons(item) {
-      const el = row(item, 's-btnrow');
+      const el = row(item, item.wide ? 's-btnrow s-wide' : 's-btnrow'); // wide: buttons fill the row
       if (item.label) el.append(labelBlock(item));
       const box = document.createElement('div');
       box.className = 's-btns';

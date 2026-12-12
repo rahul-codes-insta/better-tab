@@ -3041,7 +3041,62 @@ body[data-dock-align="left"] .dock-wrap { align-items: flex-start; padding-left:
 body[data-dock-align="right"] .dock-wrap { align-items: flex-end; padding-right: 26px; }
 body.search-below .dock-stack .search { order: 10; margin-top: 12px; }
 /* High up the screen, the search results, its menu and the app drawer open downward */
-body.dock-high .sr-results, body.dock-high .sr-menu { bottom: auto; top: calc(100% + 12px); transform-origin: 50% 0; transform: translateY(-14px) scale(.94); }
-body.dock-high .search.open.has-results:not(.menu-open) .sr-results { transform: none; }
+body.search-high .sr-results, body.search-high .sr-menu { bottom: auto; top: calc(100% + 12px); transform-origin: 50% 0; transform: translateY(-14px) scale(.94); }
+body.search-high .search.open.has-results:not(.menu-open) .sr-results { transform: none; }
 body.dock-high .drawer { bottom: auto; top: calc(100% + 10px); translate: -50% -8px; }
 body.dock-high .dock-wrap::before { background: radial-gradient(ellipse 70% 75% at 50% 0%, rgba(0,0,0,.5), rgba(0,0,0,.18) 60%, transparent); }
+/* Search in its own place (Settings → App bar → Search: Own place) */
+.search-wrap {
+  position: fixed; left: 0; right: 0; bottom: var(--search-bottom, 40vh); z-index: 6;
+  display: flex; justify-content: center; padding: 0 26px; pointer-events: none;
+}
+.search-wrap:empty { display: none; }
+body[data-search-align="left"] .search-wrap { justify-content: flex-start; }
+body[data-search-align="right"] .search-wrap { justify-content: flex-end; }
+.search-wrap .search { align-self: auto; }
+
+/* ---------- moved on screen (Move & resize): exact spots ---------- */
+body:not(.clock-mini) .time { translate: calc(var(--clock-dx, 0) * 1vw) 0; }
+body[data-dock-align="free"] .dock-wrap { align-items: flex-start; }
+body[data-dock-align="free"] .dock-stack { margin-left: calc(var(--dock-x, 50) * 1vw); translate: -50% 0; }
+body[data-search-align="free"] .search-wrap { justify-content: flex-start; padding: 0; }
+body[data-search-align="free"] .search-wrap .search { margin-left: calc(var(--search-x, 50) * 1vw); translate: -50% 0; }
+.search { zoom: var(--search-scale, 1); }
+
+/* ---------- Move & resize mode ---------- */
+.layout-edit { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.le-frame {
+  position: fixed; pointer-events: auto; cursor: move; touch-action: none;
+  border: 2px dashed rgba(255,255,255,.85); border-radius: 18px;
+  background: rgba(255,255,255,.06);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.25), 0 10px 40px rgba(0,0,0,.25);
+  outline: none;
+}
+.le-frame[hidden] { display: none; }
+.le-frame:hover, .le-frame:focus-visible, .le-frame.active { border-style: solid; background: rgba(255,255,255,.12); }
+.le-label {
+  position: absolute; left: 10px; top: -13px; padding: 2px 9px; border-radius: 999px;
+  background: #fff; color: #0f1d21; font: 700 11px Inter, system-ui, sans-serif; letter-spacing: .02em;
+  pointer-events: none;
+}
+.le-grip {
+  position: absolute; right: -9px; bottom: -9px; width: 18px; height: 18px; cursor: nwse-resize;
+  border-radius: 6px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35);
+}
+.le-bar {
+  position: fixed; top: 16px; left: 50%; translate: -50% 0; pointer-events: auto;
+  display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; border-radius: 999px;
+  background: rgba(16, 24, 27, .9); border: 1px solid var(--stroke);
+  backdrop-filter: blur(20px); box-shadow: 0 12px 40px rgba(0,0,0,.35);
+  color: #fff; font: 500 13px Inter, system-ui, sans-serif;
+}
+.le-tip { margin-right: 6px; color: rgba(255,255,255,.75); white-space: nowrap; }
+.le-btn { padding: 7px 14px; border-radius: 999px; border: 1px solid var(--stroke); background: rgba(255,255,255,.08); color: #fff; font: 600 13px Inter, system-ui, sans-serif; cursor: pointer; }
+.le-btn:hover { background: rgba(255,255,255,.16); }
+.le-btn.primary { background: #fff; color: #0f1d21; border-color: #fff; }
+body.layout-editing .topbar, body.layout-editing .bm-bar { opacity: .35; pointer-events: none; }
+
+/* Settings: a row of buttons that fills the width (wide: true), e.g. Layout → Move & resize */
+.s-btnrow.s-wide .s-btns { width: 100%; flex-wrap: nowrap; }
+.s-btnrow.s-wide .s-btns .btn { flex: 1 1 auto; justify-content: center; text-align: center; }
+.s-btnrow.s-wide .s-btns .btn.primary { flex: 3 1 auto; }

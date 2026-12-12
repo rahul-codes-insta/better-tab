@@ -17,6 +17,7 @@ import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.j
 import { canUpdateInPlace, installUpdate, forgetFolder, folderName, JUST_UPDATED } from './updater.js';
 import { initExtras, applyExtras, permToggle, LATER_KEY, syncPush, syncPull, syncInfo } from './extras.js';
 import { checkBackup, modeForTime } from './logic.js';
+import { initLayoutEdit, startLayoutEdit, isEditing } from './layout-edit.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
 
 // Built-in Notes app: a tile like any other, opening the notes overlay (newtab.html#notes).
@@ -71,7 +72,13 @@ const DEFAULT_SETTINGS = {
   syncAuto: false,         // save to Chrome sync by itself, a little after each change
   dockPos: 4,              // app bar + search: height above the bottom edge, % of the window
   dockAlign: 'center',     // 'left' | 'center' | 'right'
-  searchPlace: 'above',    // search 'above' or 'below' the app bar
+  searchPlace: 'above',    // search 'above' or 'below' the app bar, or 'own': its own place
+  searchPos: 40,           // with its own place: height above the bottom edge, % of the window
+  searchAlign: 'center',   // with its own place: 'left' | 'center' | 'right' | 'free' (moved on screen: searchX)
+  searchX: 50,             // 'free': the search's centre, % across the window
+  searchScale: 100,        // % size of the search (Move & resize)
+  dockX: 50,               // dockAlign 'free': the app bar's centre, % across the window
+  clockDX: 0,              // the clock moved sideways (Move & resize), % of the window width
   clockGlass: false,       // the clock as liquid glass, showing the wallpaper behind it
   // The glass clock's own look (Settings → Clock → Glass). A Look sets all of these; the sliders fine-tune.
   clockGlassLook: 'liquid', // 'liquid' | 'frosted' | 'clear' | 'custom' (after a slider moved)
@@ -112,7 +119,7 @@ const watchKey = (id) => 'watch:' + id;
 // The clock belongs to the wallpaper on each mode. profile.wallClocks[wallpaperId] keeps
 // position (`top`), the CLOCK_KEYS, and whether the date shows. Switching pictures
 // restores that picture's clock instead of carrying the last one over.
-const CLOCK_KEYS = ['clock24', 'clockMini', 'clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockFade', 'clockGlass', ...CLOCK_GLASS_KEYS];
+const CLOCK_KEYS = ['clock24', 'clockMini', 'clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockFade', 'clockDX', 'clockGlass', ...CLOCK_GLASS_KEYS];
 const activeOf = (st) => st.profiles.find((p) => p.id === st.activeProfile);
 const wallKey = (p) => p?.wallpaper || 'builtin';
 function clockDefaults(id) {
@@ -245,6 +252,21 @@ function applyAllSettings() {
   syncAdvanced();
 }
 
+// The search box lives in the bar's column, or in its own row (#searchWrap) when it has its own place.
+// Looks its elements up itself: applyTypeStyle can run before the rest of this file has.
+function placeSearch(free) {
+  const search = document.getElementById('search'), stack = document.getElementById('dockStack');
+  let wrap = document.getElementById('searchWrap');
+  if (!wrap && free) {
+    wrap = document.createElement('div');
+    wrap.id = 'searchWrap';
+    wrap.className = 'search-wrap';
+    document.body.append(wrap);
+  }
+  const home = free ? wrap : stack;
+  if (!search || !home || search.parentElement === home) return;
+  if (free) wrap.append(search); else stack.prepend(search);
+}
 function applyTypeStyle() {
   const st = state.settings, root = document.documentElement.style;
   document.body.classList.toggle('no-date', st.showDate === false);
@@ -260,8 +282,21 @@ function applyTypeStyle() {
   const pos = Math.min(80, Math.max(2, Number(st.dockPos ?? 4)));
   root.setProperty('--dock-bottom', pos + 'vh');
   document.body.classList.toggle('dock-high', pos > 45);
-  document.body.dataset.dockAlign = ['left', 'right'].includes(st.dockAlign) ? st.dockAlign : 'center';
+  const side = (v) => (['left', 'right', 'free'].includes(v) ? v : 'center');
+  root.setProperty('--dock-x', Math.min(97, Math.max(3, Number(st.dockX ?? 50))));
+  root.setProperty('--search-x', Math.min(97, Math.max(3, Number(st.searchX ?? 50))));
+  root.setProperty('--search-scale', Math.min(160, Math.max(70, Number(st.searchScale ?? 100))) / 100);
+  root.setProperty('--clock-dx', Math.min(45, Math.max(-45, Number(st.clockDX ?? 0))));
+  document.body.dataset.dockAlign = side(st.dockAlign);
   document.body.classList.toggle('search-below', st.searchPlace === 'below');
+  // Search in its own place: moved out of the bar's column into its own fixed row.
+  const free = st.searchPlace === 'own';
+  const spos = Math.min(85, Math.max(2, Number(st.searchPos ?? 40)));
+  root.setProperty('--search-bottom', spos + 'vh');
+  document.body.dataset.searchAlign = side(st.searchAlign);
+  document.body.classList.toggle('search-free', free);
+  document.body.classList.toggle('search-high', free ? spos > 45 : pos > 45); // its results open downward
+  placeSearch(free);
   applyClockColor();
   if (typeof updateArrows === 'function') requestAnimationFrame(updateArrows);
   if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
@@ -633,6 +668,7 @@ document.addEventListener('keydown', (e) => {
     KeyN: () => $('#nightBtn').click(),
     KeyW: () => $('#widgetsBtn').click(),
     KeyT: () => { const b = $('#tabsBtn'); if (b.hidden) return false; b.click(); },
+    KeyE: () => { if (isEditing()) return false; startLayoutEdit(); },
   }[e.code];
   if (act && act() !== false) e.preventDefault();
 });
@@ -1510,6 +1546,7 @@ $('#addBtn').addEventListener('click', () => openAddSheet());
 const sdlg = $('#settingsDialog');
 const ICON = {
   glass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 14l6-6M11 16l5-5" opacity=".6"/></svg>',
+  layout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg>',
   widgets: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/></svg>',
   wallpaper: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18l6-8 4 5 2.5-3L21 18z"/><circle cx="16.5" cy="7" r="1.6"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>',
@@ -1631,7 +1668,7 @@ const SETTINGS = [
         hint: 'In line with the mode switch',
         onChange: () => { applyTypeStyle(); settingsUI.refresh(); },
       },
-      { type: 'buttons', buttons: [{ label: 'Reset clock', onClick: resetClock }] },
+      { type: 'buttons', buttons: [{ label: 'Move & resize on screen', onClick: () => startLayoutEdit() }, { label: 'Reset clock', onClick: resetClock }] },
     ],
   },
   {
@@ -1683,6 +1720,60 @@ const SETTINGS = [
     ],
   },
   {
+    id: 'layout',
+    title: 'Layout',
+    icon: ICON.layout,
+    summary: () => {
+      const st = state.settings;
+      const where = (a) => ({ left: 'left', right: 'right', free: 'moved' }[a] || 'centre');
+      const search = st.searchPlace === 'own' ? 'search on its own' : `search ${st.searchPlace === 'below' ? 'below' : 'above'} the bar`;
+      return `Bar ${where(st.dockAlign)} · ${search}`;
+    },
+    items: [
+      {
+        type: 'buttons', wide: true,
+        buttons: [
+          { label: 'Move & resize on screen', kind: 'primary', onClick: () => startLayoutEdit() },
+          { label: 'Reset', onClick: () => resetLayout() },
+        ],
+      },
+      {
+        type: 'custom',
+        render: (el) => { el.innerHTML = '<div class="s-hint">Drag the clock, search and app bar, and pull a corner to resize. Shortcut: <kbd>Alt</kbd> <kbd>E</kbd>. Or set them here:</div>'; },
+      },
+      {
+        type: 'slider', key: 'dockPos', label: 'Bar height', min: 2, max: 80, step: 1, format: pct,
+        hint: 'How far up the screen the app bar sits',
+        onChange: () => { applyTypeStyle(); dockMoved(); },
+      },
+      {
+        type: 'segment', label: 'Bar side',
+        options: [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Centre' }, { value: 'right', label: 'Right' }],
+        get: () => state.settings.dockAlign, set: (v) => { state.settings.dockAlign = v; save(); },
+        onChange: () => { applyTypeStyle(); dockMoved(); },
+      },
+      {
+        type: 'segment', label: 'Search', when: () => state.settings.searchOn !== false,
+        hint: () => (state.settings.searchPlace === 'own' ? 'Moves on its own' : 'Moves with the app bar'),
+        options: [{ value: 'above', label: 'Above' }, { value: 'below', label: 'Below' }, { value: 'own', label: 'Own spot' }],
+        get: () => state.settings.searchPlace, set: (v) => { state.settings.searchPlace = v; save(); },
+        onChange: () => { applyTypeStyle(); dockMoved(); settingsUI.refresh(); },
+      },
+      {
+        type: 'slider', key: 'searchPos', label: 'Search height', min: 2, max: 85, step: 1, format: pct,
+        when: () => state.settings.searchPlace === 'own' && state.settings.searchOn !== false,
+        onChange: () => applyTypeStyle(),
+      },
+      {
+        type: 'segment', label: 'Search side',
+        when: () => state.settings.searchPlace === 'own' && state.settings.searchOn !== false,
+        options: [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Centre' }, { value: 'right', label: 'Right' }],
+        get: () => state.settings.searchAlign, set: (v) => { state.settings.searchAlign = v; save(); },
+        onChange: () => applyTypeStyle(),
+      },
+    ],
+  },
+  {
     id: 'appbar',
     title: 'App bar',
     icon: ICON.bar,
@@ -1693,26 +1784,6 @@ const SETTINGS = [
         hint: () => (state.settings.barStyle === 'drawer' ? 'First apps in the bar, the arrow opens the rest' : 'Scrolls sideways when apps don’t fit'),
         options: [{ value: 'bar', label: 'Bar' }, { value: 'drawer', label: 'Drawer' }],
         onChange: () => renderDock(),
-      },
-      {
-        type: 'slider', key: 'dockPos', label: 'Height', hint: 'How far up the screen the app bar and search sit',
-        min: 2, max: 80, step: 1, format: pct, onChange: () => { applyTypeStyle(); dockMoved(); },
-      },
-      {
-        type: 'segment', key: 'dockAlign', label: 'Side',
-        options: [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Centre' }, { value: 'right', label: 'Right' }],
-        onChange: () => { applyTypeStyle(); dockMoved(); },
-      },
-      {
-        type: 'segment', key: 'searchPlace', label: 'Search', when: () => state.settings.searchOn !== false,
-        options: [{ value: 'above', label: 'Above the bar' }, { value: 'below', label: 'Below the bar' }],
-        onChange: () => { applyTypeStyle(); dockMoved(); },
-      },
-      {
-        type: 'buttons', buttons: [{ label: 'Reset position', onClick: () => {
-          for (const k of ['dockPos', 'dockAlign', 'searchPlace']) state.settings[k] = DEFAULT_SETTINGS[k];
-          save(); applyTypeStyle(); dockMoved(); settingsUI.refresh();
-        } }],
       },
       { type: 'slider', key: 'barScale', label: 'Bar size', min: 70, max: 150, step: 1, format: pct, onChange: () => applyTypeStyle() },
       { type: 'slider', key: 'barCount', label: 'Icons shown', min: 3, max: 16, step: 1, advanced: true, onChange: () => renderDock() },
@@ -1888,7 +1959,7 @@ const SETTINGS = [
         render: (el) => {
           el.innerHTML = `<div class="s-label"><div class="s-title">Keyboard shortcuts</div><div class="s-hint">
             <kbd>/</kbd> or start typing: search · <kbd>Alt</kbd> <kbd>M</kbd> next mode · <kbd>Alt</kbd> <kbd>N</kbd> night mode ·
-            <kbd>Alt</kbd> <kbd>W</kbd> show or hide widgets · <kbd>Alt</kbd> <kbd>T</kbd> tabs panel · <kbd>Esc</kbd> close</div></div>`;
+            <kbd>Alt</kbd> <kbd>W</kbd> show or hide widgets · <kbd>Alt</kbd> <kbd>T</kbd> tabs panel · <kbd>Alt</kbd> <kbd>E</kbd> move &amp; resize · <kbd>Esc</kbd> close</div></div>`;
         },
       },
       permToggle('laterMenu', ['contextMenus'], 'Save for later from the right-click menu', 'Adds “Save page for later” and “Save link for later” when you right-click a page'),
@@ -1989,7 +2060,7 @@ async function resetClock() {
   if (!(await uiConfirm({ title: 'Reset the clock?', message: 'Position, size, weight, fade, colour, glass, 24-hour time, date and small clock go back to how they started.', confirmLabel: 'Reset' }))) return;
   const st = state.settings, p = profile();
   const id = wallKey(p);
-  for (const k of ['clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockMini', 'clock24', 'clockGlass', ...CLOCK_GLASS_KEYS]) st[k] = DEFAULT_SETTINGS[k];
+  for (const k of ['clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockMini', 'clock24', 'clockDX', 'clockGlass', ...CLOCK_GLASS_KEYS]) st[k] = DEFAULT_SETTINGS[k];
   delete st.showDate;
   st.clockFade = BUILTINS[id]?.clockFade ?? currentWallRec?.clockFade ?? 0;
   if (p.wallClocks?.[id]) delete p.wallClocks[id].top;
@@ -3041,6 +3112,7 @@ function watchCard(svc, rec) {
 /* ============================ search ============================ */
 
 const searchEl = $('#search');
+
 let tabEngine = null;
 const searchUI = createSearch({
   root: searchEl,
@@ -3071,6 +3143,15 @@ function applySearchOn() {
 
 const widgetLayer = $('#widgetLayer');
 // Edge stacks stop just above the bar and the Keep watching cards.
+/** Clock, search and app bar back where and how big they started (Move & resize → Reset). */
+function resetLayout() {
+  const st = state.settings;
+  for (const k of ['dockPos', 'dockAlign', 'dockX', 'barScale', 'searchPlace', 'searchPos', 'searchAlign', 'searchX', 'searchScale', 'clockDX', 'clockScale']) st[k] = DEFAULT_SETTINGS[k];
+  const p = profile(), id = wallKey(p);
+  if (p.wallClocks?.[id]) delete p.wallClocks[id].top;
+  applyClockTop();
+  save(); applyTypeStyle(); dockMoved(); settingsUI.refresh();
+}
 // The bar moved: widgets and arrows fit themselves around its new place (after the move has painted).
 function dockMoved() { requestAnimationFrame(() => { updateWidgetBounds(); updateArrows(); }); }
 function updateWidgetBounds() {
@@ -3247,6 +3328,17 @@ async function boot() {
   applySchedule({ instant: true });
   document.body.dataset.mode = state.activeProfile;
   applyTypeStyle();
+  initLayoutEdit({
+    settings: () => state.settings,
+    save,
+    apply: () => applyTypeStyle(),
+    moved: () => { dockMoved(); settingsUI.refresh(); },
+    clockTop: () => currentClockTop(),
+    setClockTop: (v) => setClockTop(Math.round(v * 2) / 2),
+    wallHeight: () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--wall-h')) || innerHeight,
+    beforeStart: () => { closeSettings(); setDrawer(false); },
+    reset: () => resetLayout(),
+  });
   // Before Settings: its Extras toggles read their state through initExtras' context.
   initExtras({ settings: () => state.settings, save, refreshSettings: () => settingsUI?.refresh(), fitTopbar: () => fitTopbar(),
     // The bookmarks bar came or went: the clock, top bar and widgets make room for it.
