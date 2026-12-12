@@ -77,6 +77,7 @@ const DEFAULT_SETTINGS = {
   searchAlign: 'center',   // with its own place: 'left' | 'center' | 'right' | 'free' (moved on screen: searchX)
   searchX: 50,             // 'free': the search's centre, % across the window
   searchScale: 100,        // % size of the search (Move & resize)
+  widgetsFree: true,       // widgets go anywhere on screen, at any size (off: snap to a grid above the bar)
   dockX: 50,               // dockAlign 'free': the app bar's centre, % across the window
   clockDX: 0,              // the clock moved sideways (Move & resize), % of the window width
   clockGlass: false,       // the clock as liquid glass, showing the wallpaper behind it
@@ -164,6 +165,12 @@ const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRememb
 function normalize(st) {
   st = migrate(st);
   st.settings = { ...DEFAULT_SETTINGS, ...st.settings };
+  // Widgets went free (anywhere, any size) by default: switch everyone over once; turning it off is kept.
+  if (!st.freeWidgetsSet) {
+    st.settings.widgetsFree = true;
+    for (const m of Object.values(st.modeSettings || {})) if (m) m.widgetsFree = true;
+    st.freeWidgetsSet = true;
+  }
   // "No location" used to mean "my location": keep that for anyone who already had weather on.
   if (!st.wxLocSet) {
     if (st.settings.weatherOn && !st.settings.weatherLoc) st.settings.weatherLoc = { auto: true };
@@ -1822,7 +1829,7 @@ const SETTINGS = [
     items: [
       {
         type: 'toggle', key: 'widgetsFree', label: 'Move widgets freely',
-        hint: () => (state.settings.widgetsFree ? 'Widgets stay exactly where you drop them' : 'Widgets snap to an invisible grid that shows while you move them'),
+        hint: () => (state.settings.widgetsFree ? 'Anywhere on screen, at any size: drag the top bar to move, the corner to resize' : 'Widgets snap to an invisible grid that shows while you move them'),
         onChange: () => widgets.render(),
       },
     ],
@@ -3154,6 +3161,24 @@ function resetLayout() {
 }
 // The bar moved: widgets and arrows fit themselves around its new place (after the move has painted).
 function dockMoved() { requestAnimationFrame(() => { updateWidgetBounds(); updateArrows(); }); }
+/** Widgets get the tallest stretch of screen that the app bar and the search (when it has its own
+    spot) leave free: above them, below them, or between them. Wherever you move those, widgets
+    still have room to move in. */
+function freeBand(top, bottom, noWatch) {
+  const spans = [];
+  const d = dockStack.getBoundingClientRect();
+  if (d.height) spans.push([(noWatch ? dockTopWithoutWatch() : d.top) - 14, d.bottom + 14]);
+  const s = document.querySelector('#searchWrap #search');
+  if (s && !s.hidden) { const r = s.getBoundingClientRect(); if (r.height) spans.push([r.top - 14, r.bottom + 14]); }
+  spans.sort((a, b) => a[0] - b[0]);
+  let best = { top, bottom: top }, at = top;
+  for (const [a, b] of [...spans, [bottom, bottom]]) {
+    const end = Math.min(a, bottom);
+    if (end - at > best.bottom - best.top) best = { top: at, bottom: end };
+    at = Math.max(at, b);
+  }
+  return best;
+}
 function updateWidgetBounds() {
   const top = dockStack.getBoundingClientRect().top;
   widgetLayer.style.setProperty('--w-bottom', Math.max(120, innerHeight - top + 14) + 'px');
@@ -3188,20 +3213,16 @@ const widgets = createWidgetLayer({
   // Left and right edges line up with the mode switcher and the night button.
   // { noWatch: true } measures as if Keep watching were off (hidden for a moment in the same
   // frame, so nothing flashes): the widget limit never counts its space.
-  getBounds: ({ noWatch = false } = {}) => {
+  getBounds: ({ noWatch = false, whole = false } = {}) => {
     const topEl = $('#profiles').hidden ? $('#nightBtn') : $('#profiles');
+    // Free widgets: the whole screen below the top bar.
+    if (whole) return { left: 8, right: innerWidth - 8, top: topEl.getBoundingClientRect().bottom + 10, bottom: innerHeight - 8 };
     const right = $('#settingsBtn').getBoundingClientRect().right || innerWidth - 16; // the top bar's last button
     const left = $('#profiles').hidden ? innerWidth - right : $('#profiles').getBoundingClientRect().left;
     return {
       left,
       right,
-      // With the bar in the upper half, widgets use the space below it; otherwise the space above it.
-      ...(document.body.classList.contains('dock-high')
-        ? { top: dockStack.getBoundingClientRect().bottom + 14, bottom: innerHeight - 14 }
-        : {
-          top: topEl.getBoundingClientRect().bottom + 14,
-          bottom: (noWatch ? dockTopWithoutWatch() : dockStack.getBoundingClientRect().top) - 14,
-        }),
+      ...freeBand(topEl.getBoundingClientRect().bottom + 14, innerHeight - 14, noWatch),
     };
   },
 });

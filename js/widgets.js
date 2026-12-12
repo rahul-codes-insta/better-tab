@@ -56,10 +56,11 @@ function applySize(w) {
   return w.size;
 }
 
-// Themes: a widget's own look, always called "Default" (optional `theme: {}` on its type, styled with
-// .widget.type-<id>.theme-own) and then Glass, Dark and Clear (`noClear: true` drops Clear).
+// Themes: Glass (what every widget starts with), a widget's own look, called "Colour" (optional
+// `theme: {}` on its type, styled with .widget.type-<id>.theme-own), then Dark and Clear
+// (`noClear: true` drops Clear).
 function themesOf(type) {
-  return [...(type.theme ? [['own', 'Default']] : []), ['glass', 'Glass'], ['dark', 'Dark'], ...(type.noClear ? [] : [['clear', 'Clear']])];
+  return [['glass', 'Glass'], ...(type.theme ? [['own', 'Colour']] : []), ['dark', 'Dark'], ...(type.noClear ? [] : [['clear', 'Clear']])];
 }
 function lookOf(w) {
   const type = WIDGET_TYPES[w.type];
@@ -1027,7 +1028,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   // The area widgets may occupy: below the mode switcher, above the cards and bar.
   const bounds = (opts) => (getBounds ? getBounds(opts) : { left: 8, top: 8, right: innerWidth - 8, bottom: innerHeight - 8 });
   function clampTo(x, y, w, h) {
-    const b = bounds();
+    const b = bounds({ whole: !gridOn() }); // free widgets: anywhere on screen
     return {
       x: Math.min(Math.max(b.left, x), Math.max(b.left, b.right - w)),
       y: Math.min(Math.max(b.top, y), Math.max(b.top, b.bottom - h)),
@@ -1325,7 +1326,98 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
       // 'Settings' from inside a widget (e.g. an empty world clock's 'Choose cities')
     });
     enableDrag(el, w);
+    enableResize(el, w, type);
     return el;
+  }
+
+  // Free widgets resize smoothly to any size. Their layout follows: when you let go, the widget
+  // takes the size class (2×2, 4×2…) nearest its new shape, so its contents rearrange to fit.
+  function freeResize(el, w, type, e, r) {
+    const pid = e.pointerId, x0 = e.clientX, y0 = e.clientY;
+    const unit = parseFloat(getComputedStyle(layer).getPropertyValue('--wu')) || 80;
+    const gap = parseFloat(getComputedStyle(layer).getPropertyValue('--wg')) || 12;
+    const MIN_W = 150, MIN_H = 110;
+    document.body.classList.add('w-resizing');
+    el.classList.add('resizing');
+    const onMove = (ev) => {
+      if (ev.pointerId !== pid) return;
+      const wpx = Math.max(MIN_W, Math.min(innerWidth - r.left - 8, r.width + ev.clientX - x0));
+      const hpx = Math.max(MIN_H, Math.min(innerHeight - r.top - 8, r.height + ev.clientY - y0));
+      el.style.width = wpx + 'px';
+      el.style.height = hpx + 'px';
+    };
+    const onUp = (ev) => {
+      if (ev.pointerId !== pid) return;
+      removeEventListener('pointermove', onMove);
+      removeEventListener('pointerup', onUp);
+      removeEventListener('pointercancel', onUp);
+      document.body.classList.remove('w-resizing');
+      el.classList.remove('resizing');
+      const n = el.getBoundingClientRect();
+      w.fw = Math.round(n.width); w.fh = Math.round(n.height);
+      w.dock = 'free'; w.x = n.left / innerWidth; w.y = n.top / innerHeight;
+      // Nearest size class for the contents' layout.
+      const a = (n.width + gap) / (unit + gap), d = (n.height + gap) / (unit + gap);
+      let best = w.size, bestD = Infinity;
+      const ids = type.dynamicSize && w.data.compact ? [w.size] : sizesOf(w.type).map(([id]) => id);
+      for (const id of ids) {
+        const [x, y] = CELLS[id];
+        const dist = Math.hypot(x - a, y - d);
+        if (dist < bestD) { bestD = dist; best = id; }
+      }
+      const fits = !(type.dynamicSize && folderCap(best) < (w.data.ids || []).length);
+      if (fits && best !== w.size) { w.size = best; save(); refresh(w); } else { save(); place(el, w); }
+    };
+    addEventListener('pointermove', onMove);
+    addEventListener('pointerup', onUp);
+    addEventListener('pointercancel', onUp);
+  }
+
+  // Resize from the bottom-right corner: drag it and the widget snaps to the nearest size it has
+  // (the same sizes as right-click → Size), when there's room for it.
+  function enableResize(el, w, type) {
+    const sizes = () => (type.dynamicSize && w.data.compact ? [] : sizesOf(w.type).map(([id]) => id));
+    if (sizes().length < 2 && !type.dynamicSize) return;
+    const grip = document.createElement('span');
+    grip.className = 'w-resize';
+    grip.title = 'Drag to resize';
+    grip.setAttribute('aria-hidden', 'true');
+    el.append(grip);
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation(); // not a move
+      const r = el.getBoundingClientRect();
+      if (!gridOn()) return freeResize(el, w, type, e, r);
+      const [ca, cd] = cellsOf(w);
+      const cw = r.width / ca, ch = r.height / cd;
+      const pid = e.pointerId;
+      document.body.classList.add('w-resizing');
+      const onMove = (ev) => {
+        if (ev.pointerId !== pid) return;
+        const a = Math.max(1, (ev.clientX - r.left) / cw), d = Math.max(1, (ev.clientY - r.top) / ch);
+        let best = w.size, bestD = Infinity;
+        for (const id of sizes()) {
+          const [x, y] = CELLS[id];
+          const dist = Math.hypot(x - a, y - d);
+          if (dist < bestD) { bestD = dist; best = id; }
+        }
+        if (best === w.size) return;
+        // A folder can't shrink below the apps in it.
+        if (type.dynamicSize && folderCap(best) < (w.data.ids || []).length) return;
+        if (resizeTo(w, best)) { save(); refresh(w); }
+      };
+      const onUp = (ev) => {
+        if (ev.pointerId !== pid) return;
+        removeEventListener('pointermove', onMove);
+        removeEventListener('pointerup', onUp);
+        removeEventListener('pointercancel', onUp);
+        document.body.classList.remove('w-resizing');
+      };
+      addEventListener('pointermove', onMove);
+      addEventListener('pointerup', onUp);
+      addEventListener('pointercancel', onUp);
+    });
   }
 
   async function remove(w) {
@@ -1773,6 +1865,11 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
 
   // Free widgets are stored as fractions of the window so they keep their spot on resize.
   function place(el, w) {
+    // Free widgets can have their own size (dragged from the corner), kept on screen.
+    if (!gridOn() && w.fw && w.fh) {
+      el.style.width = Math.min(w.fw, innerWidth - 16) + 'px';
+      el.style.height = Math.min(w.fh, innerHeight - 16) + 'px';
+    } else { el.style.width = ''; el.style.height = ''; }
     const r = el.getBoundingClientRect();
     const p = clampTo(w.x * innerWidth, w.y * innerHeight, r.width, r.height);
     el.style.left = p.x + 'px';

@@ -3106,3 +3106,13 @@ body.layout-editing .topbar, body.layout-editing .bm-bar { opacity: .35; pointer
 .le-frame.le-tag-in .le-label { top: 8px; left: 12px; }
 .le-frame.le-grip-in .le-grip { right: 6px; bottom: 6px; }
 @media (max-width: 560px) { .le-tip { display: none; } }
+
+/* widget corner resize handle: shows on hover */
+.widget .w-resize {
+  position: absolute; right: 4px; bottom: 4px; width: 16px; height: 16px; z-index: 3;
+  cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity .2s;
+  background: linear-gradient(135deg, transparent 45%, rgba(255,255,255,.75) 45% 55%, transparent 55% 65%, rgba(255,255,255,.75) 65% 75%, transparent 75%);
+  border-radius: 0 0 12px 0;
+}
+.widget:hover .w-resize, body.w-resizing .w-resize { opacity: 1; }
+body.w-resizing, body.w-resizing * { cursor: nwse-resize !important; user-select: none; }

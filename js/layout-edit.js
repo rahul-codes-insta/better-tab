@@ -73,13 +73,26 @@ function frame(part) {
     const r = el.getBoundingClientRect();
     const s0 = part.start(r);
     const x0 = e.clientX, y0 = e.clientY;
-    const diag0 = Math.hypot(r.width, r.height) || 1;
+    // Resizing keeps the corner handle under the pointer. Each part grows from its own anchor (the
+    // centre for a centred part, an edge for one set to a side): guessed as the centre at first,
+    // then worked out from how the part really grew.
+    let anchor = r.left + r.width / 2;
     f.setPointerCapture(e.pointerId);
     f.classList.add('active');
     const onMove = (ev) => {
       const dx = ev.clientX - x0, dy = ev.clientY - y0;
       if (mode === 'move') part.move(s0, dx, dy);
-      else part.resize(s0, (diag0 + (dx + dy) / Math.SQRT2) / diag0); // pulling the corner outward grows it
+      else {
+        const reach = r.right - anchor;
+        const k = reach > 30
+          ? Math.max(20, r.right + dx - anchor) / reach
+          : 1 + (dx + dy) / Math.max(60, r.width); // anchored at its right edge: pull outward to grow
+        part.resize(s0, k);
+        ctx.apply();
+        const n = el.getBoundingClientRect(), f = n.width / r.width;
+        if (Math.abs(f - 1) > 0.03) anchor = (n.right - f * r.right) / (1 - f);
+        return;
+      }
       ctx.apply();
     };
     const onUp = () => {
