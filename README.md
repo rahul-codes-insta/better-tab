@@ -72,7 +72,7 @@ A few ideas guide every decision:
 - To-do, Notes, Sticky note, Pomodoro, World clock, Weather, Calendar, Events, App folder
 - Gmail accounts: every Gmail account signed in on your browser, one click to each inbox
 - App folders that grow with your apps, or stay a compact square with the rest one click away
-- GitHub contributions, GitLab, Jira and Pinterest
+- GitHub contributions, GitHub repo, GitLab, Jira and Pinterest
 - Snap to a grid or move freely; several sizes; each has its own small settings menu
 
 **Notes**
@@ -157,7 +157,7 @@ BetterTab has no backend. It doesn't collect analytics, doesn't use cookies and 
 - **Keep watching** reads only the title, episode, poster and progress from the video player on Prime Video, Netflix and JioHotstar, and saves them on this computer. Turning it off deletes what was saved.
 - **Gmail accounts** reads Gmail's own inbox feed (`mail.google.com/mail/u/0/feed/atom`, `/u/1`, …) with your browser's existing Gmail sign-in, to learn which email is at each number. Nothing else is used, and the list is kept on this computer and left out of backups.
 - **Update check:** once a day BetterTab asks GitHub (`api.github.com`) for the latest release, to tell you when a new version is out. It sends nothing about you, and you can turn it off in **Settings → About**.
-- **Network requests** are made only for what you use: app icons (from the sites themselves, the App Store, or Brandfetch if you add a key), weather from [Open-Meteo](https://open-meteo.com/), the depth model from Hugging Face when you choose to download it, and the services you connect in widgets (Google Calendar, GitHub, GitLab, Jira, Pinterest). Tokens for those stay on this computer and are left out of backups.
+- **Network requests** are made only for what you use: app icons (from the sites themselves, the App Store, or Brandfetch if you add a key), weather from [Open-Meteo](https://open-meteo.com/), the depth model from Hugging Face when you choose to download it, and the services you connect in widgets (Google Calendar, GitHub, GitLab, Jira, Pinterest). Tokens for those stay on this computer and are left out of backups. The GitHub repo widget reads a public repository from `api.github.com` with no token. A token is optional, and only so it can show review requests, mentions and failing checks.
 
 ### Why it asks for these permissions
 
