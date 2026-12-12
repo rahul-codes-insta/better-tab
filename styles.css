@@ -2642,6 +2642,47 @@ body.wall-light-bottom .continue-label { transition: color .5s ease, opacity .3s
 .widget.size-2x4 .tw-meta .tw-badge:not(.lozenge):not(.st-bad) { display: none; }
 .tw-meta .tw-sub { flex-shrink: 0; max-width: 62%; overflow: hidden; text-overflow: ellipsis; }
 
+/* ---------- GitHub repo ---------- */
+.widget.type-ghrepo .tw { --tw-accent: #3fb950; height: 100%; overflow: hidden; }
+.widget.type-ghrepo.theme-own {
+  background: #fff; color: #1f2328; border-color: rgba(0,0,0,.05); box-shadow: 0 14px 36px rgba(0,0,0,.22);
+}
+.widget.type-ghrepo.theme-own .tw { --tw-accent: #1a7f37; --tw-muted: #656d76; --tw-soft: rgba(31,35,40,.06); --tw-line: rgba(31,35,40,.08); }
+.widget.type-ghrepo.theme-own .w-move, .widget.type-ghrepo.theme-own .w-close { color: rgba(0,0,0,.35); }
+.widget.type-ghrepo.theme-own .w-move:hover, .widget.type-ghrepo.theme-own .w-close:hover { color: #1f2328; }
+.widget.type-ghrepo .gr-repo { min-width: 0; color: inherit; text-decoration: none; }
+.widget.type-ghrepo .gr-repo:hover { color: var(--tw-accent); }
+.gr-counts { display: flex; gap: 14px; min-width: 0; }
+.gr-count { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1px; color: inherit; text-decoration: none; }
+.gr-count b { font-size: 22px; font-weight: 700; letter-spacing: -.02em; color: var(--tw-accent); white-space: nowrap; }
+.gr-count span { font-size: 12px; color: var(--tw-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gr-count:hover b { text-decoration: underline; }
+.widget.type-ghrepo.size-4x2 .gr-counts { flex: 1; align-items: center; flex-wrap: nowrap; overflow: hidden; }
+.widget.type-ghrepo.size-4x2 .gr-count { min-width: max-content; }
+.widget.type-ghrepo.size-4x2 .gr-count b { font-size: 26px; }
+.widget.type-ghrepo.size-4x2 .gr-more { display: none; }
+.widget.type-ghrepo.size-4x4 .gr-counts { flex-wrap: wrap; row-gap: 8px; padding-bottom: 2px; }
+.widget.type-ghrepo.size-4x4 .gr-count { flex: 1 0 auto; min-width: max-content; }
+.widget.type-ghrepo.size-4x4 .gr-count b { font-size: 18px; }
+.gr-more { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; margin-top: 4px; scrollbar-width: thin; scrollbar-color: rgba(127,127,127,.3) transparent; }
+.gr-sec + .gr-sec { border-top: 1px solid var(--tw-line); padding-top: 10px; }
+.gr-h { display: flex; align-items: baseline; gap: 8px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--tw-muted); }
+.gr-h span { font-weight: 650; letter-spacing: 0; text-transform: none; font-size: 12px; }
+.gr-list { list-style: none; margin: 0 -6px; padding: 0; }
+.gr-list > li + li { border-top: 1px solid var(--tw-line); }
+.gr-list > .tw-group { border-top: 0; }
+.gr-empty { margin: 2px 0 0; font-size: 13px; color: var(--tw-muted); }
+.gr-rel-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 2px 0 0; font-size: 13.5px; }
+.gr-tag { font-weight: 700; color: var(--tw-accent); text-decoration: none; }
+.gr-tag:hover { text-decoration: underline; }
+.gr-ahead { color: var(--tw-muted); }
+.widget.type-ghrepo .gr-signin, .widget.type-ghrepo .tw-msg button {
+  align-self: flex-start; border: 0; margin-top: 8px; padding: 7px 14px; border-radius: 999px; cursor: pointer;
+  background: var(--tw-accent); color: #fff; font: 600 12.5px Inter, system-ui, sans-serif;
+}
+.widget.type-ghrepo .tw-mark.issue { background: var(--tw-accent); }
+.widget.type-ghrepo .tw-mark.pr { background: transparent; box-shadow: inset 0 0 0 1.6px var(--tw-accent); }
+
 /* Calendar connect: the path at a glance, then clear steps */
 .cal-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 2px 0 14px; padding: 9px 11px; border-radius: 11px; background: rgba(255,255,255,.06); font-size: 12px; line-height: 1.4; }
 .cal-path span { font-weight: 600; color: rgba(255,255,255,.9); }
