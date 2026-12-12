@@ -116,8 +116,11 @@ function frame(part) {
   return f;
 }
 
+const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
 function track() {
   if (!root) return;
+  const rects = [];
   for (const part of PARTS) {
     const f = root.querySelector(`.le-frame[data-part="${part.id}"]`);
     const el = part.el();
@@ -126,9 +129,31 @@ function track() {
     if (!on) continue;
     const r = el.getBoundingClientRect();
     const pad = 8;
-    Object.assign(f.style, { left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px' });
+    const box = { left: r.left - pad, top: r.top - pad, right: r.right + pad, bottom: r.bottom + pad };
+    Object.assign(f.style, { left: box.left + 'px', top: box.top + 'px', width: box.right - box.left + 'px', height: box.bottom - box.top + 'px' });
+    // Where frames overlap (the big clock over the search), the smaller one sits on top so it can be grabbed.
+    f.style.zIndex = String(10 + Math.max(0, 1000 - Math.round(Math.sqrt((box.right - box.left) * (box.bottom - box.top)) / 2)));
+    // Name tag and corner handle stay on screen when the frame touches an edge.
+    f.classList.toggle('le-tag-in', box.top < 16);
+    f.classList.toggle('le-grip-in', box.right > innerWidth - 12 || box.bottom > innerHeight - 12);
+    rects.push(box);
   }
+  placeBar(rects);
   raf = requestAnimationFrame(track);
+}
+
+// The Done bar goes to the top or the bottom, wherever it covers no frame (top when both are free).
+// While a frame is being dragged it stays put, so it doesn't jump around under the pointer.
+function placeBar(rects) {
+  const bar = root.querySelector('.le-bar');
+  if (!bar || root.querySelector('.le-frame.active')) return;
+  const h = bar.offsetHeight || 48, w = bar.offsetWidth || 420;
+  const x0 = (innerWidth - w) / 2, x1 = x0 + w;
+  const at = (top) => ({ left: x0, right: x1, top, bottom: top + h });
+  const topBox = at(16), bottomBox = at(innerHeight - 16 - h);
+  const free = (b) => !rects.some((r) => overlaps(r, b));
+  const down = !free(topBox) && free(bottomBox);
+  bar.classList.toggle('le-bar-bottom', down);
 }
 
 export function isEditing() { return !!root; }
@@ -147,7 +172,7 @@ export function startLayoutEdit() {
     <button type="button" class="le-btn primary" data-k="done">Done</button>`;
   bar.querySelector('[data-k="done"]').addEventListener('click', stopLayoutEdit);
   bar.querySelector('[data-k="reset"]').addEventListener('click', () => { ctx.reset(); });
-  root.append(bar, ...PARTS.map(frame));
+  root.append(...PARTS.map(frame), bar); // the bar last, so it's always on top
   document.body.append(root);
   document.body.classList.add('layout-editing');
   track();
