@@ -175,7 +175,7 @@ body.clock-mini .date::before {
 
 /* ---------- dock ---------- */
 .dock-wrap {
-  position: fixed; left: 0; right: 0; bottom: 4.2vh; z-index: 5;
+  position: fixed; left: 0; right: 0; bottom: var(--dock-bottom, 4.2vh); z-index: 5;
   display: flex; flex-direction: column; align-items: center;
   pointer-events: none;
 }
@@ -952,7 +952,7 @@ dialog.settings .wall-for { margin: 2px 0 8px; }
 .sp-mode[hidden] { display: none; }
 .profiles[hidden] { display: none; }
 #widgetsBtn { margin-left: auto; } /* stays top-right even when the mode switcher is hidden */
-#nightBtn { margin-left: 10px; }
+#nightBtn, #addBtn, #settingsBtn { margin-left: 10px; }
 
 /* =====================================================================
    Widgets — same glass as the app bar, a shade darker
@@ -2082,6 +2082,8 @@ body.tb-compact .profiles:not(.open) button { padding-left: 11px; padding-right:
 body.tb-compact .profiles.open { z-index: 8; background: rgba(8, 12, 14, .62); animation: tb-open .35s cubic-bezier(.3, 1.3, .45, 1) both; transform-origin: left center; }
 @keyframes tb-open { from { opacity: .6; transform: scale(.92); } }
 body.tb-no-night #nightBtn, body.tb-no-widgets #widgetsBtn { display: none; }
+/* with those hidden, + and Settings still sit at the right (the top bar spreads its items otherwise) */
+body.tb-no-widgets #addBtn { margin-left: auto; }
 body.clock-mini.tb-no-date .date { display: none; }
 body.clock-mini.tb-clock-right .time { justify-content: flex-end; padding-right: 26px; }
 
@@ -3033,3 +3035,13 @@ body.clock-glass:not(.clock-mini) .clock {
 /* a clock colour tints the glass; Dark makes it smoky */
 body.clock-glass.clock-tint #cgTint { flood-color: var(--clock-fill); flood-opacity: .32; }
 body.clock-glass.clock-dark #cgTint { flood-color: #0b0f12; flood-opacity: .38; }
+
+/* ---------- app bar position (Settings → App bar: Height, Side, Search) ---------- */
+body[data-dock-align="left"] .dock-wrap { align-items: flex-start; padding-left: 26px; }
+body[data-dock-align="right"] .dock-wrap { align-items: flex-end; padding-right: 26px; }
+body.search-below .dock-stack .search { order: 10; margin-top: 12px; }
+/* High up the screen, the search results, its menu and the app drawer open downward */
+body.dock-high .sr-results, body.dock-high .sr-menu { bottom: auto; top: calc(100% + 12px); transform-origin: 50% 0; transform: translateY(-14px) scale(.94); }
+body.dock-high .search.open.has-results:not(.menu-open) .sr-results { transform: none; }
+body.dock-high .drawer { bottom: auto; top: calc(100% + 10px); translate: -50% -8px; }
+body.dock-high .dock-wrap::before { background: radial-gradient(ellipse 70% 75% at 50% 0%, rgba(0,0,0,.5), rgba(0,0,0,.18) 60%, transparent); }

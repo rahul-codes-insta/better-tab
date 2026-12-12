@@ -69,6 +69,9 @@ const DEFAULT_SETTINGS = {
   scheduleEnd: 18,
   scheduleLast: '',        // the mode the schedule last chose, so a manual switch sticks until the next change
   syncAuto: false,         // save to Chrome sync by itself, a little after each change
+  dockPos: 4,              // app bar + search: height above the bottom edge, % of the window
+  dockAlign: 'center',     // 'left' | 'center' | 'right'
+  searchPlace: 'above',    // search 'above' or 'below' the app bar
   clockGlass: false,       // the clock as liquid glass, showing the wallpaper behind it
   // The glass clock's own look (Settings → Clock → Glass). A Look sets all of these; the sliders fine-tune.
   clockGlassLook: 'liquid', // 'liquid' | 'frosted' | 'clear' | 'custom' (after a slider moved)
@@ -253,6 +256,12 @@ function applyTypeStyle() {
   root.setProperty('--bar-scale', st.barScale / 100);
   document.body.classList.toggle('clock-mini', !!st.clockMini);
   document.body.classList.toggle('minimal', !!st.minimalUI);
+  // Where the app bar and search sit (Settings → App bar). High up, menus open downward instead.
+  const pos = Math.min(80, Math.max(2, Number(st.dockPos ?? 4)));
+  root.setProperty('--dock-bottom', pos + 'vh');
+  document.body.classList.toggle('dock-high', pos > 45);
+  document.body.dataset.dockAlign = ['left', 'right'].includes(st.dockAlign) ? st.dockAlign : 'center';
+  document.body.classList.toggle('search-below', st.searchPlace === 'below');
   applyClockColor();
   if (typeof updateArrows === 'function') requestAnimationFrame(updateArrows);
   if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
@@ -489,7 +498,7 @@ function fitTopbar() {
     : [[], ['tb-compact'], ['tb-compact', 'tb-no-night'], ['tb-compact', 'tb-no-night', 'tb-no-widgets']];
   const fits = (lv) => {
     const left = lv.includes('tb-compact') ? smallNav : fullNav;
-    const nBtn = (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1) + ($('#tabsBtn')?.hidden === false ? 1 : 0);
+    const nBtn = (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1) + ($('#tabsBtn')?.hidden === false ? 1 : 0) + 2; // + Add and Settings, always shown
     const right = nBtn ? nBtn * btn + (nBtn - 1) * btnGap : 0;
     if (!mini) return pad + left + room + right + pad <= W;
     const cw = lv.includes('tb-no-date') ? timeOnly : withDate;
@@ -1684,6 +1693,26 @@ const SETTINGS = [
         hint: () => (state.settings.barStyle === 'drawer' ? 'First apps in the bar, the arrow opens the rest' : 'Scrolls sideways when apps don’t fit'),
         options: [{ value: 'bar', label: 'Bar' }, { value: 'drawer', label: 'Drawer' }],
         onChange: () => renderDock(),
+      },
+      {
+        type: 'slider', key: 'dockPos', label: 'Height', hint: 'How far up the screen the app bar and search sit',
+        min: 2, max: 80, step: 1, format: pct, onChange: () => { applyTypeStyle(); dockMoved(); },
+      },
+      {
+        type: 'segment', key: 'dockAlign', label: 'Side',
+        options: [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Centre' }, { value: 'right', label: 'Right' }],
+        onChange: () => { applyTypeStyle(); dockMoved(); },
+      },
+      {
+        type: 'segment', key: 'searchPlace', label: 'Search', when: () => state.settings.searchOn !== false,
+        options: [{ value: 'above', label: 'Above the bar' }, { value: 'below', label: 'Below the bar' }],
+        onChange: () => { applyTypeStyle(); dockMoved(); },
+      },
+      {
+        type: 'buttons', buttons: [{ label: 'Reset position', onClick: () => {
+          for (const k of ['dockPos', 'dockAlign', 'searchPlace']) state.settings[k] = DEFAULT_SETTINGS[k];
+          save(); applyTypeStyle(); dockMoved(); settingsUI.refresh();
+        } }],
       },
       { type: 'slider', key: 'barScale', label: 'Bar size', min: 70, max: 150, step: 1, format: pct, onChange: () => applyTypeStyle() },
       { type: 'slider', key: 'barCount', label: 'Icons shown', min: 3, max: 16, step: 1, advanced: true, onChange: () => renderDock() },
@@ -3042,6 +3071,8 @@ function applySearchOn() {
 
 const widgetLayer = $('#widgetLayer');
 // Edge stacks stop just above the bar and the Keep watching cards.
+// The bar moved: widgets and arrows fit themselves around its new place (after the move has painted).
+function dockMoved() { requestAnimationFrame(() => { updateWidgetBounds(); updateArrows(); }); }
 function updateWidgetBounds() {
   const top = dockStack.getBoundingClientRect().top;
   widgetLayer.style.setProperty('--w-bottom', Math.max(120, innerHeight - top + 14) + 'px');
@@ -3078,13 +3109,18 @@ const widgets = createWidgetLayer({
   // frame, so nothing flashes): the widget limit never counts its space.
   getBounds: ({ noWatch = false } = {}) => {
     const topEl = $('#profiles').hidden ? $('#nightBtn') : $('#profiles');
-    const right = $('#nightBtn').getBoundingClientRect().right || innerWidth - 16;
+    const right = $('#settingsBtn').getBoundingClientRect().right || innerWidth - 16; // the top bar's last button
     const left = $('#profiles').hidden ? innerWidth - right : $('#profiles').getBoundingClientRect().left;
     return {
       left,
       right,
-      top: topEl.getBoundingClientRect().bottom + 14,
-      bottom: (noWatch ? dockTopWithoutWatch() : dockStack.getBoundingClientRect().top) - 14,
+      // With the bar in the upper half, widgets use the space below it; otherwise the space above it.
+      ...(document.body.classList.contains('dock-high')
+        ? { top: dockStack.getBoundingClientRect().bottom + 14, bottom: innerHeight - 14 }
+        : {
+          top: topEl.getBoundingClientRect().bottom + 14,
+          bottom: (noWatch ? dockTopWithoutWatch() : dockStack.getBoundingClientRect().top) - 14,
+        }),
     };
   },
 });
