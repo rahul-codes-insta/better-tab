@@ -49,3 +49,14 @@ export function exit(el, { duration = 280 } = {}) {
   return el.animate([{ opacity: 1, transform: 'none', filter: 'none' }, { opacity: 0, transform: 'scale(.9)', filter: 'blur(3px)' }],
     { duration, easing: 'cubic-bezier(.4, 0, .6, 1)', fill: 'forwards' }).finished.catch(() => {});
 }
+
+// Wraps a ResizeObserver callback so its layout changes land in the next frame, once per frame.
+// Changing size inside the callback itself makes Chrome log
+// "ResizeObserver loop completed with undelivered notifications".
+export function nextFrame(fn) {
+  let raf = 0;
+  return (...args) => {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => fn(...args));
+  };
+}

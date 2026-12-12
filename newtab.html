@@ -24,6 +24,53 @@
     <div class="clock" id="clock"></div>
   </section>
 
+  <!-- Liquid glass clock (Settings → Clock → Glass), after iOS: the digits are a lens over the wallpaper.
+       The scene bends along their rounded edges (colours splitting a little), reads a touch milky, and
+       catches the light on a thin rim. Lined up, sized and tuned by placeGlassClock in app.js. -->
+  <svg class="glass-defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <filter id="clockGlass" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB" primitiveUnits="userSpaceOnUse">
+      <feImage id="cgWall" preserveAspectRatio="none" result="wall"/>
+      <!-- the glass surface: the digits' shape, rounded over at the edges -->
+      <feGaussianBlur id="cgBump" in="SourceAlpha" stdDeviation="6" result="bump"/>
+      <feColorMatrix in="bump" type="matrix" values="0 0 0 1 0  0 0 0 1 0  0 0 0 1 0  0 0 0 0 1" result="height"/>
+      <!-- its slope across and down (0.5 = flat): which way the light bends -->
+      <feConvolveMatrix id="cgSlopeX" in="height" order="5 1" kernelMatrix="-2 0 0 0 2" divisor="1" bias=".5" preserveAlpha="true" edgeMode="duplicate" result="sx"/>
+      <feConvolveMatrix id="cgSlopeY" in="height" order="1 5" kernelMatrix="-2 0 0 0 2" divisor="1" bias=".5" preserveAlpha="true" edgeMode="duplicate" result="sy"/>
+      <feColorMatrix in="sx" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1" result="sxr"/>
+      <feColorMatrix in="sy" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="syg"/>
+      <feComposite in="sxr" in2="syg" operator="arithmetic" k2="1" k3="1" result="normal"/>
+      <!-- the lens: the scene bends along the edges; red a touch less and blue a touch more (dispersion) -->
+      <feDisplacementMap id="cgBendR" in="wall" in2="normal" scale="30" xChannelSelector="R" yChannelSelector="G" result="bR"/>
+      <feDisplacementMap id="cgBendG" in="wall" in2="normal" scale="30" xChannelSelector="R" yChannelSelector="G" result="bG"/>
+      <feDisplacementMap id="cgBendB" in="wall" in2="normal" scale="30" xChannelSelector="R" yChannelSelector="G" result="bB"/>
+      <feColorMatrix in="bR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1" result="cR"/>
+      <feColorMatrix in="bG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="cG"/>
+      <feColorMatrix in="bB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 0 1" result="cB"/>
+      <feComposite in="cR" in2="cG" operator="arithmetic" k2="1" k3="1" result="cRG"/>
+      <feComposite in="cRG" in2="cB" operator="arithmetic" k2="1" k3="1" result="bent"/>
+      <!-- colour and milk: frosted glass reads lighter than the scene behind it -->
+      <feColorMatrix id="cgSat" in="bent" type="saturate" values="1.2" result="sat"/>
+      <feComponentTransfer in="sat" result="lift">
+        <feFuncR id="cgMilkR" type="linear" slope=".9" intercept=".12"/><feFuncG id="cgMilkG" type="linear" slope=".9" intercept=".12"/><feFuncB id="cgMilkB" type="linear" slope=".9" intercept=".12"/>
+      </feComponentTransfer>
+      <feComposite in="lift" in2="SourceAlpha" operator="in" result="body"/>
+      <feFlood id="cgTint" flood-color="#fff" flood-opacity="0" result="tintc"/>
+      <feComposite in="tintc" in2="body" operator="atop" result="tinted"/>
+      <!-- a soft shade just inside the edge, where the glass bends the light away -->
+      <feMorphology id="cgErode" in="SourceAlpha" operator="erode" radius="2" result="inner"/>
+      <feComposite in="SourceAlpha" in2="inner" operator="out" result="edge"/>
+      <feGaussianBlur id="cgShadeBlur" in="edge" stdDeviation="4" result="edgeSoft"/>
+      <feColorMatrix id="cgShade" in="edgeSoft" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .22 0" result="shade0"/>
+      <feComposite in="shade0" in2="SourceAlpha" operator="in" result="shade"/>
+      <!-- the light: a thin bright rim, brightest where it faces the light and on the far side (like iOS glass) -->
+      <feColorMatrix id="cgRim" in="edge" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .35 0" result="rim"/>
+      <feSpecularLighting id="cgSpec1" in="bump" surfaceScale="6" specularConstant="1.1" specularExponent="24" lighting-color="#fff" result="s1"><feDistantLight id="cgLight1" azimuth="225" elevation="35"/></feSpecularLighting>
+      <feComposite in="s1" in2="SourceAlpha" operator="in" result="shine1"/>
+      <feSpecularLighting id="cgSpec2" in="bump" surfaceScale="6" specularConstant=".55" specularExponent="30" lighting-color="#fff" result="s2"><feDistantLight id="cgLight2" azimuth="45" elevation="38"/></feSpecularLighting>
+      <feComposite in="s2" in2="SourceAlpha" operator="in" result="shine2"/>
+      <feMerge><feMergeNode in="tinted"/><feMergeNode in="shade"/><feMergeNode in="rim"/><feMergeNode in="shine1"/><feMergeNode in="shine2"/></feMerge>
+    </filter>
+  </svg>
   <img class="wall wall-fg" id="wallFg" alt="" draggable="false">
   <div class="night-shade"></div>
 
@@ -32,12 +79,21 @@
 
   <header class="topbar">
     <nav class="profiles" id="profiles" aria-label="Mode"></nav>
+    <button class="round-btn" id="tabsBtn" title="Tabs and saved pages" aria-label="Tabs and saved pages" aria-haspopup="dialog" aria-expanded="false" aria-controls="tabsPanel" hidden>
+      <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M6.5 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3.5L13 7.5"/></g></svg>
+    </button>
     <button class="round-btn" id="widgetsBtn" title="Show widgets" aria-label="Show widgets" aria-pressed="true">
       <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></g></svg>
     </button>
-    <button class="round-btn" id="nightBtn" title="Night mode" aria-pressed="false">
+    <button class="round-btn" id="nightBtn" title="Night mode" aria-label="Night mode" aria-pressed="false">
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M20.2 14.6A8.5 8.5 0 0 1 9.4 3.8a.7.7 0 0 0-.9-.9A9.9 9.9 0 1 0 21.1 15.5a.7.7 0 0 0-.9-.9Z"/></svg>
     </button>
+    <button class="round-btn" id="addBtn" title="Add an app" aria-label="Add an app">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
+          </button>
+    <button class="round-btn" id="settingsBtn" title="Settings" aria-label="Settings">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.6 7.6 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.4 1 2-3.4z" stroke-linejoin="round"/></g></svg>
+          </button>
   </header>
 
   <footer class="dock-wrap">
@@ -66,20 +122,12 @@
       </div>
       <div class="bar-row">
         <button class="dock-arrow left" id="arrowL" aria-label="Scroll left" tabindex="-1">
-          <svg viewBox="0 0 24 24" width="18" height="18"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></svg>
         </button>
         <div class="track" id="track" role="list"></div>
         <button class="dock-arrow right" id="arrowR" aria-label="Scroll right" tabindex="-1">
-          <svg viewBox="0 0 24 24" width="18" height="18"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
         </button>
-        <div class="dock-fixed">
-          <button class="tile util" id="settingsBtn" title="Settings" aria-label="Settings">
-            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.6 7.6 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.4 1 2-3.4z" stroke-linejoin="round"/></g></svg>
-          </button>
-          <button class="tile util" id="addBtn" title="Add an app" aria-label="Add an app">
-            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
-          </button>
-        </div>
       </div>
     </div>
    </div>
@@ -94,7 +142,7 @@
     <button role="menuitem" data-act="left">Move left</button>
     <button role="menuitem" data-act="right">Move right</button>
     <button role="menuitem" data-act="swap-mode">Move to Work</button>
-    <hr>
+    <hr role="separator">
     <button role="menuitem" data-act="remove" class="danger">Remove</button>
   </div>
 
@@ -114,7 +162,7 @@
       <details class="icon-opts">
         <summary>Change icon</summary>
         <div class="icon-row">
-          <input id="iconUrl" type="text" inputmode="url" placeholder="Paste an image link">
+          <input id="iconUrl" type="text" inputmode="url" placeholder="Paste an image link" aria-label="Icon image link">
           <button type="button" class="btn ghost" id="iconUrlBtn">Use</button>
         </div>
         <div class="icon-row">

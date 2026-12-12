@@ -27,7 +27,9 @@
       W.put({ [ART_KEY]: art });
     }
   }
-  setInterval(learnArt, 4000);
+  setInterval(() => { if (!document.hidden) learnArt(); }, 4000);
+  // A browse tab opened in the background learns its artwork the moment it's shown, before a title is clicked.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) learnArt(); });
 
   // Remember the title whenever the player overlay shows it.
   function readOverlay() {
@@ -39,7 +41,7 @@
     const rest = [...box.querySelectorAll('span')].map((s) => W.clean(s.textContent)).filter(Boolean).join(' ');
     if (show) seen.set(id, { title: show, ep: rest });
   }
-  setInterval(readOverlay, 1000);
+  setInterval(() => { if (!document.hidden && document.querySelector('video')) readOverlay(); }, 1000);
 
   W.start({
     service: 'netflix',

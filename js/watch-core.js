@@ -35,7 +35,9 @@
         try {
           const r = await fetch(location.origin + path, { credentials: 'include' });
           if (!r.ok) return null;
-          const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+          // <head> only, without inline handlers: they never run here, but Chrome reports each as a CSP violation.
+          const html = (await r.text()).split(/<\/head\s*>/i)[0].replace(/\son[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)/gi, '');
+          const doc = new DOMParser().parseFromString(html, 'text/html');
           const m = (n) => doc.querySelector(`meta[property="${n}"], meta[name="${n}"]`)?.getAttribute('content')?.trim() || '';
           return { title: m('og:title') || doc.title, image: m('og:image') };
         } catch { return null; }

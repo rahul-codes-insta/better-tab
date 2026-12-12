@@ -5,6 +5,7 @@
 // 'gitlab:auth' and 'jira:auth' in this browser's storage only (left out of backups);
 // every widget of that kind shares them.
 import * as store from './store.js';
+import { isOtherScheme } from './logic.js';
 
 const I = {
   gitlab: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5.5" r="2.2"/><circle cx="6" cy="18.5" r="2.2"/><circle cx="18" cy="18.5" r="2.2"/><path d="M6 7.7v8.6M18 16.3V10a3 3 0 0 0-3-3h-4.5"/><path d="M12.5 4.8L10.3 7l2.2 2.2"/></svg>',
@@ -164,6 +165,7 @@ async function gl(auth, path) {
 }
 const glHost = (s) => {
   s = String(s || '').trim() || 'https://gitlab.com';
+  if (isOtherScheme(s)) return null; // javascript:, chrome:, …
   if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
   try { const u = new URL(s); return u.origin; } catch { return null; }
 };
@@ -434,9 +436,10 @@ export const teamWidgets = {
           setTimeout(() => (auth ? token : site).focus(), 50);
           const submit = async () => {
             let s = site.value.trim();
+            const otherScheme = isOtherScheme(s); // javascript:, chrome:, …
             if (s && !/^https?:\/\//i.test(s)) s = 'https://' + s;
             let origin = null;
-            try { origin = new URL(s).origin; } catch { /* below */ }
+            if (!otherScheme) try { origin = new URL(s).origin; } catch { /* below */ }
             const e = email.value.trim(), t = token.value.trim() || auth?.token;
             const fail = (m) => { hint.textContent = m; hint.classList.add('err'); };
             if (!origin) return fail('Add your Jira address.');

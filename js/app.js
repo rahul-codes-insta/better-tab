@@ -9,12 +9,15 @@ import { buildSettings } from './settings-ui.js';
 import { uiConfirm, uiAlert } from './ui-dialog.js';
 import { createWidgetLayer, WIDGET_TYPES } from './widgets.js';
 import { createSearch, ENGINES } from './search.js';
-import { flip, exit, measure, play, reducedMotion } from './motion.js';
+import { flip, exit, measure, play, reducedMotion, nextFrame } from './motion.js';
 import { openNotes, NOTES_ICON } from './notes.js';
 import { setClock24 } from './timefmt.js';
 import { loadGoogleAccounts } from './google-widget.js';
 import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
 import { canUpdateInPlace, installUpdate, forgetFolder, folderName, JUST_UPDATED } from './updater.js';
+import { initExtras, applyExtras, permToggle, LATER_KEY, syncPush, syncPull, syncInfo } from './extras.js';
+import { checkBackup, modeForTime } from './logic.js';
+import { initLayoutEdit, startLayoutEdit, isEditing } from './layout-edit.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
 
 // Built-in Notes app: a tile like any other, opening the notes overlay (newtab.html#notes).
@@ -57,7 +60,52 @@ const DEFAULT_SETTINGS = {
   clockCustom: '#ffb36b',  // the colour picker's choice
   wallBlur: 0,             // 0–20: how much the wallpaper is blurred
   clockFade: 0,            // 0–100: how much the clock fades out toward its bottom
+  clockSeconds: false,     // show seconds, smaller, after the minutes
+  minimalUI: false,        // hide the top-bar and dock buttons until you point at them
+  bookmarksBar: false,     // Chrome's bookmarks bar under the top bar (optional permission)
+  tabsPanel: false,        // top-bar button: Saved for later, open tabs, recently closed
+  laterMenu: false,        // right-click "Save for later" (optional permission)
+  modeSchedule: false,     // switch to Work on weekdays during work hours, Chill otherwise
+  scheduleStart: 9,        // work hours, 0–23
+  scheduleEnd: 18,
+  scheduleLast: '',        // the mode the schedule last chose, so a manual switch sticks until the next change
+  syncAuto: false,         // save to Chrome sync by itself, a little after each change
+  dockPos: 4,              // app bar + search: height above the bottom edge, % of the window
+  dockAlign: 'center',     // 'left' | 'center' | 'right'
+  searchPlace: 'above',    // search 'above' or 'below' the app bar, or 'own': its own place
+  searchPos: 40,           // with its own place: height above the bottom edge, % of the window
+  searchAlign: 'center',   // with its own place: 'left' | 'center' | 'right' | 'free' (moved on screen: searchX)
+  searchX: 50,             // 'free': the search's centre, % across the window
+  searchScale: 100,        // % size of the search (Move & resize)
+  widgetsFree: true,       // widgets go anywhere on screen, at any size (off: snap to a grid above the bar)
+  dockX: 50,               // dockAlign 'free': the app bar's centre, % across the window
+  clockDX: 0,              // the clock moved sideways (Move & resize), % of the window width
+  clockGlass: false,       // the clock as liquid glass, showing the wallpaper behind it
+  // The glass clock's own look (Settings → Clock → Glass). A Look sets all of these; the sliders fine-tune.
+  clockGlassLook: 'liquid', // 'liquid' | 'frosted' | 'clear' | 'custom' (after a slider moved)
+  clockGlassFrost: 4,       // 0–30: blur of the scene seen through the digits (px)
+  clockGlassDepth: 60,      // 0–100: how thick the glass is, so how much the scene bends at the edges
+  clockGlassDisp: 35,       // 0–100: colour split along the edges (dispersion)
+  clockGlassMilk: 15,       // 0–100: milky white in the glass
+  clockGlassShine: 65,      // 0–100: the light on the rim
+  clockGlassLight: 225,     // 0–359: where the light comes from (225 = top left)
+  glassBlur: 26,           // Glass: frost (backdrop blur, px)
+  glassTint: 100,          // Glass: tint strength (% of each surface's own tint)
+  glassSat: 150,           // Glass: colour (backdrop saturation, %)
+  glassShine: 35,          // Glass: brightness of the light edge (0–100)
 };
+const GLASS_KEYS = ['glassBlur', 'glassTint', 'glassSat', 'glassShine'];
+// The glass clock's Looks, after iOS: Liquid is clear, thick glass (the lock screen's), Frosted is
+// milky and soft, Clear is thin and nearly invisible but for its rim.
+const CLOCK_GLASS_LOOKS = {
+  liquid: { clockGlassFrost: 4, clockGlassDepth: 60, clockGlassDisp: 35, clockGlassMilk: 15, clockGlassShine: 65 },
+  frosted: { clockGlassFrost: 18, clockGlassDepth: 40, clockGlassDisp: 10, clockGlassMilk: 42, clockGlassShine: 55 },
+  clear: { clockGlassFrost: 0, clockGlassDepth: 35, clockGlassDisp: 15, clockGlassMilk: 3, clockGlassShine: 45 },
+};
+const CLOCK_GLASS_KEYS = ['clockGlassLook', 'clockGlassFrost', 'clockGlassDepth', 'clockGlassDisp', 'clockGlassMilk', 'clockGlassShine', 'clockGlassLight'];
+
+// "9 am" or "09:00", following the clock's 12/24-hour choice (mode schedule).
+const hourName = (h) => { h = Number(h) || 0; return state.settings.clock24 ? String(h).padStart(2, '0') + ':00' : `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`; };
 
 // Services that can show a "Keep watching" card. To add one: a content-script
 // adapter (js/watch-<id>.js) plus an entry here.
@@ -72,7 +120,7 @@ const watchKey = (id) => 'watch:' + id;
 // The clock belongs to the wallpaper on each mode. profile.wallClocks[wallpaperId] keeps
 // position (`top`), the CLOCK_KEYS, and whether the date shows. Switching pictures
 // restores that picture's clock instead of carrying the last one over.
-const CLOCK_KEYS = ['clock24', 'clockMini', 'clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockFade'];
+const CLOCK_KEYS = ['clock24', 'clockMini', 'clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockFade', 'clockDX', 'clockGlass', ...CLOCK_GLASS_KEYS];
 const activeOf = (st) => st.profiles.find((p) => p.id === st.activeProfile);
 const wallKey = (p) => p?.wallpaper || 'builtin';
 function clockDefaults(id) {
@@ -105,7 +153,8 @@ function loadClock(st = state) {
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
+const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck',
+  'modeSchedule', 'scheduleStart', 'scheduleEnd', 'scheduleLast', 'bookmarksBar', 'tabsPanel', 'laterMenu', 'minimalUI', 'syncAuto'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -116,6 +165,12 @@ const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRememb
 function normalize(st) {
   st = migrate(st);
   st.settings = { ...DEFAULT_SETTINGS, ...st.settings };
+  // Widgets went free (anywhere, any size) by default: switch everyone over once; turning it off is kept.
+  if (!st.freeWidgetsSet) {
+    st.settings.widgetsFree = true;
+    for (const m of Object.values(st.modeSettings || {})) if (m) m.widgetsFree = true;
+    st.freeWidgetsSet = true;
+  }
   // "No location" used to mean "my location": keep that for anyone who already had weather on.
   if (!st.wxLocSet) {
     if (st.settings.weatherOn && !st.settings.weatherLoc) st.settings.weatherLoc = { auto: true };
@@ -204,15 +259,51 @@ function applyAllSettings() {
   syncAdvanced();
 }
 
+// The search box lives in the bar's column, or in its own row (#searchWrap) when it has its own place.
+// Looks its elements up itself: applyTypeStyle can run before the rest of this file has.
+function placeSearch(free) {
+  const search = document.getElementById('search'), stack = document.getElementById('dockStack');
+  let wrap = document.getElementById('searchWrap');
+  if (!wrap && free) {
+    wrap = document.createElement('div');
+    wrap.id = 'searchWrap';
+    wrap.className = 'search-wrap';
+    document.body.append(wrap);
+  }
+  const home = free ? wrap : stack;
+  if (!search || !home || search.parentElement === home) return;
+  if (free) wrap.append(search); else stack.prepend(search);
+}
 function applyTypeStyle() {
   const st = state.settings, root = document.documentElement.style;
   document.body.classList.toggle('no-date', st.showDate === false);
   root.setProperty('--clock-scale', st.clockScale / 100);
   root.setProperty('--clock-weight', st.clockWeight);
   root.setProperty('--wall-blur', st.wallBlur || 0);
+  applyGlass();
   setClock24(st.clock24); // widgets, weather and Notes follow the clock's 12/24-hour choice
   root.setProperty('--bar-scale', st.barScale / 100);
   document.body.classList.toggle('clock-mini', !!st.clockMini);
+  document.body.classList.toggle('minimal', !!st.minimalUI);
+  // Where the app bar and search sit (Settings → App bar). High up, menus open downward instead.
+  const pos = Math.min(80, Math.max(2, Number(st.dockPos ?? 4)));
+  root.setProperty('--dock-bottom', pos + 'vh');
+  document.body.classList.toggle('dock-high', pos > 45);
+  const side = (v) => (['left', 'right', 'free'].includes(v) ? v : 'center');
+  root.setProperty('--dock-x', Math.min(97, Math.max(3, Number(st.dockX ?? 50))));
+  root.setProperty('--search-x', Math.min(97, Math.max(3, Number(st.searchX ?? 50))));
+  root.setProperty('--search-scale', Math.min(160, Math.max(70, Number(st.searchScale ?? 100))) / 100);
+  root.setProperty('--clock-dx', Math.min(45, Math.max(-45, Number(st.clockDX ?? 0))));
+  document.body.dataset.dockAlign = side(st.dockAlign);
+  document.body.classList.toggle('search-below', st.searchPlace === 'below');
+  // Search in its own place: moved out of the bar's column into its own fixed row.
+  const free = st.searchPlace === 'own';
+  const spos = Math.min(85, Math.max(2, Number(st.searchPos ?? 40)));
+  root.setProperty('--search-bottom', spos + 'vh');
+  document.body.dataset.searchAlign = side(st.searchAlign);
+  document.body.classList.toggle('search-free', free);
+  document.body.classList.toggle('search-high', free ? spos > 45 : pos > 45); // its results open downward
+  placeSearch(free);
   applyClockColor();
   if (typeof updateArrows === 'function') requestAnimationFrame(updateArrows);
   if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
@@ -290,12 +381,23 @@ const findApp = (id) => profile().apps.find((a) => a.id === id);
 
 let saveTimer = null;
 let selfWrite = false;
+let saveFailShown = false;
 function save() {
   stashClock();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
     selfWrite = true;
-    await store.set({ state });
+    try {
+      await store.set({ state });
+      if (state.settings.syncAuto) autoSync();
+    } catch (e) {
+      // Without this a full storage loses the change silently (quiet-errors treats "quota" as expected).
+      note('could not save settings:', e);
+      if (!saveFailShown) {
+        saveFailShown = true;
+        uiAlert({ title: 'Couldn’t save', message: 'BetterTab couldn’t save your last change. Browser storage may be full: try removing a custom wallpaper or freeing disk space.' });
+      }
+    }
     setTimeout(() => (selfWrite = false), 50);
   }, 60);
 }
@@ -326,11 +428,18 @@ function tick() {
   const m = String(now.getMinutes()).padStart(2, '0');
   if (!state.settings.clock24) h = h % 12 || 12;
   const hh = state.settings.clock24 ? String(h).padStart(2, '0') : String(h);
-  const key = hh + ':' + m;
+  // Not with Glass: its filter is heavy, and redrawing it every second would make the page stutter.
+  const secs = !!state.settings.clockSeconds && !state.settings.clockMini && !state.settings.clockGlass;
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  const key = hh + ':' + m + (secs ? ':' + ss : '');
   if (key !== lastMinute) {
+    const newMinute = !lastMinute.startsWith(hh + ':' + m);
     lastMinute = key;
-    clockEl.textContent = `${hh}:${m}`;
-    dateEl.textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    if (secs) clockEl.innerHTML = `${hh}:${m}<span class="clock-sec">:${ss}</span>`;
+    else clockEl.textContent = `${hh}:${m}`;
+    if (newMinute && state.settings.clockGlass && typeof placeGlassClock === 'function') placeGlassClock(); // new digits, new width
+    if (newMinute && booted) applySchedule();
+    if (newMinute) dateEl.textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
     document.title = 'New Tab';
     if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
   }
@@ -431,7 +540,7 @@ function fitTopbar() {
     : [[], ['tb-compact'], ['tb-compact', 'tb-no-night'], ['tb-compact', 'tb-no-night', 'tb-no-widgets']];
   const fits = (lv) => {
     const left = lv.includes('tb-compact') ? smallNav : fullNav;
-    const nBtn = (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1);
+    const nBtn = (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1) + ($('#tabsBtn')?.hidden === false ? 1 : 0) + 2; // + Add and Settings, always shown
     const right = nBtn ? nBtn * btn + (nBtn - 1) * btnGap : 0;
     if (!mini) return pad + left + room + right + pad <= W;
     const cw = lv.includes('tb-no-date') ? timeOnly : withDate;
@@ -468,6 +577,30 @@ function glideDockWidth(fromW) {
     updateArrows();
   }, 520);
 }
+/* ---------- mode schedule ---------- */
+// Work on weekdays during work hours, Chill the rest of the time. It only switches when its choice
+// changes (e.g. at 9:00 on Monday), so picking a mode by hand sticks until the next change.
+const scheduledMode = (now = new Date()) => modeForTime(state.settings, now);
+function scheduleUsable() {
+  return !!state.settings.modeSchedule && modesOn()
+    && state.profiles.some((p) => p.id === 'work') && state.profiles.some((p) => p.id === 'chill');
+}
+/** At startup (instant) or each minute (animated). */
+function applySchedule({ instant = false } = {}) {
+  if (!scheduleUsable()) return;
+  const want = scheduledMode();
+  if (want === state.settings.scheduleLast) return;
+  state.settings.scheduleLast = want;
+  if (want === state.activeProfile) { save(); return; }
+  if (!instant) { switchMode(want); return; }
+  const prev = state.activeProfile;
+  stashClock();
+  state.activeProfile = want;
+  if (state.settings.splitModes) { swapSettings(state, prev, want); state.settings.scheduleLast = want; }
+  loadClock();
+  save();
+}
+
 async function switchMode(id) {
   if (id === state.activeProfile || switching) return;
   switching = true;
@@ -529,6 +662,23 @@ function applyNight() {
   document.body.classList.toggle('night', !!state.settings.night);
   $('#nightBtn').setAttribute('aria-pressed', String(!!state.settings.night));
 }
+// Alt + a letter: by key position (e.code), so it works on any keyboard layout.
+document.addEventListener('keydown', (e) => {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || !state) return;
+  if (document.querySelector('dialog[open]') || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  const act = {
+    KeyM: () => {
+      if (!modesOn() || state.profiles.length < 2) return false;
+      const i = state.profiles.findIndex((p) => p.id === state.activeProfile);
+      switchMode(state.profiles[(i + 1) % state.profiles.length].id);
+    },
+    KeyN: () => $('#nightBtn').click(),
+    KeyW: () => $('#widgetsBtn').click(),
+    KeyT: () => { const b = $('#tabsBtn'); if (b.hidden) return false; b.click(); },
+    KeyE: () => { if (isEditing()) return false; startLayoutEdit(); },
+  }[e.code];
+  if (act && act() !== false) e.preventDefault();
+});
 $('#nightBtn').addEventListener('click', () => {
   state.settings.night = !state.settings.night;
   applyNight();
@@ -1066,7 +1216,7 @@ const POPULAR = {
   work: [
     ['Gmail', 'https://mail.google.com/'], ['Calendar', 'https://calendar.google.com/'], ['Drive', 'https://drive.google.com/'],
     ['Docs', 'https://docs.google.com/'], ['Sheets', 'https://sheets.google.com/'], ['Notion', 'https://www.notion.so/'],
-    ['Slack', 'https://app.slack.com/'], ['GitHub', 'https://github.com/'], ['Figma', 'https://www.figma.com/'],
+    ['Slack', 'https://app.slack.com/'], ['WhatsApp', 'https://web.whatsapp.com/'], ['GitHub', 'https://github.com/'], ['Figma', 'https://www.figma.com/'],
     ['Claude', 'https://claude.ai/'], ['ChatGPT', 'https://chatgpt.com/'], ['LinkedIn', 'https://www.linkedin.com/'],
     ['Outlook', 'https://outlook.office.com/'], ['Teams', 'https://teams.microsoft.com/'], ['Zoom', 'https://app.zoom.us/'],
     ['Canva', 'https://www.canva.com/'], ['Trello', 'https://trello.com/'],
@@ -1402,6 +1552,8 @@ $('#addBtn').addEventListener('click', () => openAddSheet());
 
 const sdlg = $('#settingsDialog');
 const ICON = {
+  glass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 14l6-6M11 16l5-5" opacity=".6"/></svg>',
+  layout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg>',
   widgets: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/></svg>',
   wallpaper: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18l6-8 4 5 2.5-3L21 18z"/><circle cx="16.5" cy="7" r="1.6"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>',
@@ -1414,6 +1566,18 @@ const ICON = {
   data: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6M5 12v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-6"/></svg>',
 };
 const pct = (v) => `${v}%`;
+// Glass clock sliders: shown while the glass clock is on; moving one makes the Look your own.
+const clockGlassShown = () => !!state.settings.clockGlass && !state.settings.clockMini;
+const clockGlassSlider = (key, label, hint, min, max, format, frost = false) => ({
+  type: 'slider', key, label, hint, min, max, step: 1, format, when: clockGlassShown,
+  onChange: () => {
+    if (state.settings.clockGlassLook !== 'custom') { state.settings.clockGlassLook = 'custom'; save(); settingsUI.refresh(); }
+    if (frost) scheduleGlassWall();
+    placeGlassClock();
+  },
+});
+// The light's direction as a compass point (SVG angles: 0 = from the right, 90 = from below).
+const compass = (v) => ['Right', 'Bottom right', 'Bottom', 'Bottom left', 'Left', 'Top left', 'Top', 'Top right'][Math.round(((+v % 360) + 360) % 360 / 45) % 8];
 const typeSlider = (key, label, min, max, step, format) => ({
   type: 'slider', key, label, min, max, step, format, onChange: () => applyTypeStyle(),
 });
@@ -1446,14 +1610,14 @@ const SETTINGS = [
         },
         refresh: () => renderEngineRow(),
       },
-      { type: 'slider', key: 'wallBlur', label: 'Wallpaper blur', advanced: true, min: 0, max: 20, step: 1, format: (v) => (+v ? String(v) : 'Off'), onChange: () => applyTypeStyle() },
+      { type: 'slider', key: 'wallBlur', label: 'Wallpaper blur', advanced: true, min: 0, max: 20, step: 1, format: (v) => (+v ? String(v) : 'Off'), onChange: () => { applyTypeStyle(); if (state.settings.clockGlass) { scheduleGlassWall(); placeGlassClock(); } } },
     ],
   },
   {
     id: 'clock',
     title: 'Clock',
     icon: ICON.clock,
-    summary: () => (state.settings.clockMini ? 'Small, in the top bar' : `At ${currentClockTop()}% · ${state.settings.clockScale}% size`) + ` · ${state.settings.clock24 ? '24' : '12'}-hour`,
+    summary: () => (state.settings.clockMini ? 'Small, in the top bar' : `At ${currentClockTop()}% · ${state.settings.clockScale}% size`) + ` · ${state.settings.clock24 ? '24' : '12'}-hour` + (clockGlassShown() ? ' · Glass' : ''),
     items: [
       // Everyday: Position, Size, 24-hour time. Advanced adds Weight, Fade, Colour and the rest.
       {
@@ -1469,9 +1633,38 @@ const SETTINGS = [
       },
       { type: 'custom', advanced: true, render: renderClockColors, refresh: (el) => { if (!el.contains(document.activeElement)) renderClockColors(el); } },
       {
+        type: 'toggle', key: 'clockGlass', label: 'Glass',
+        hint: 'Liquid glass digits, like the iOS lock screen: the scene bends through them and light catches the rim. The colour tints the glass',
+        off: () => !!state.settings.clockMini, onChange: () => { lastMinute = ''; applyClockColor(); settingsUI.refresh(); },
+      },
+      {
+        type: 'segment', label: 'Look', when: clockGlassShown,
+        hint: () => ({
+          liquid: 'Clear, thick glass that bends the scene at its edges',
+          frosted: 'Milky and soft, the scene blurred behind it',
+          clear: 'Thin and nearly invisible, all rim and light',
+        }[state.settings.clockGlassLook] || 'Your own mix. Pick a look to start again from it'),
+        options: [{ value: 'liquid', label: 'Liquid' }, { value: 'frosted', label: 'Frosted' }, { value: 'clear', label: 'Clear' }],
+        get: () => state.settings.clockGlassLook,
+        set: (v) => { Object.assign(state.settings, CLOCK_GLASS_LOOKS[v]); state.settings.clockGlassLook = v; save(); },
+        onChange: () => { scheduleGlassWall(); placeGlassClock(); },
+      },
+      clockGlassSlider('clockGlassFrost', 'Frost', 'How much the scene blurs through the glass', 0, 30, (v) => (+v ? v + 'px' : 'Off'), true),
+      clockGlassSlider('clockGlassDepth', 'Depth', 'How thick the glass is: how far the scene bends at the edges', 0, 100, pct),
+      clockGlassSlider('clockGlassMilk', 'Milk', 'A milky white in the glass. Higher is easier to read', 0, 100, pct),
+      clockGlassSlider('clockGlassShine', 'Shine', 'The light on the rim', 0, 100, pct),
+      { ...clockGlassSlider('clockGlassDisp', 'Rainbow', 'Colours split a little along the edges, like a prism', 0, 100, pct), advanced: true },
+      { ...clockGlassSlider('clockGlassLight', 'Light from', 'Where the light comes from', 0, 355, compass), step: 5, advanced: true },
+      {
         type: 'toggle', key: 'clock24', label: '24-hour time',
         hint: () => (state.settings.clock24 ? 'Like 15:45, here and in widgets and weather' : 'Off: 12-hour, like 3:45 pm, everywhere'),
         onChange: (v) => { setClock24(v); lastMinute = ''; widgets.reset(); },
+      },
+      {
+        type: 'toggle', key: 'clockSeconds', label: 'Show seconds',
+        hint: () => (state.settings.clockMini ? 'Only with the big clock' : state.settings.clockGlass ? 'Not with Glass, which updates once a minute' : 'Like 11:53:07'),
+        off: () => !!state.settings.clockMini || !!state.settings.clockGlass,
+        onChange: () => { lastMinute = ''; },
       },
       {
         type: 'toggle', label: 'Show date', advanced: true, hint: 'The day and date above the time',
@@ -1482,7 +1675,7 @@ const SETTINGS = [
         hint: 'In line with the mode switch',
         onChange: () => { applyTypeStyle(); settingsUI.refresh(); },
       },
-      { type: 'buttons', buttons: [{ label: 'Reset clock', onClick: resetClock }] },
+      { type: 'buttons', buttons: [{ label: 'Move & resize on screen', onClick: () => startLayoutEdit() }, { label: 'Reset clock', onClick: resetClock }] },
     ],
   },
   {
@@ -1530,6 +1723,60 @@ const SETTINGS = [
         type: 'toggle', label: 'Keyboard hints', advanced: true, when: () => searchShown(),
         hint: 'The Enter / Shift + Enter line under the search bar',
         get: () => state.settings.searchHints !== false, set: (v) => { state.settings.searchHints = v; save(); }, onChange: () => searchUI.refresh(),
+      },
+    ],
+  },
+  {
+    id: 'layout',
+    title: 'Layout',
+    icon: ICON.layout,
+    summary: () => {
+      const st = state.settings;
+      const where = (a) => ({ left: 'left', right: 'right', free: 'moved' }[a] || 'centre');
+      const search = st.searchPlace === 'own' ? 'search on its own' : `search ${st.searchPlace === 'below' ? 'below' : 'above'} the bar`;
+      return `Bar ${where(st.dockAlign)} · ${search}`;
+    },
+    items: [
+      {
+        type: 'buttons', wide: true,
+        buttons: [
+          { label: 'Move & resize on screen', kind: 'primary', onClick: () => startLayoutEdit() },
+          { label: 'Reset', onClick: () => resetLayout() },
+        ],
+      },
+      {
+        type: 'custom',
+        render: (el) => { el.innerHTML = '<div class="s-hint">Drag the clock, search and app bar, and pull a corner to resize. Shortcut: <kbd>Alt</kbd> <kbd>E</kbd>. Or set them here:</div>'; },
+      },
+      {
+        type: 'slider', key: 'dockPos', label: 'Bar height', min: 2, max: 80, step: 1, format: pct,
+        hint: 'How far up the screen the app bar sits',
+        onChange: () => { applyTypeStyle(); dockMoved(); },
+      },
+      {
+        type: 'segment', label: 'Bar side',
+        options: [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Centre' }, { value: 'right', label: 'Right' }],
+        get: () => state.settings.dockAlign, set: (v) => { state.settings.dockAlign = v; save(); },
+        onChange: () => { applyTypeStyle(); dockMoved(); },
+      },
+      {
+        type: 'segment', label: 'Search', when: () => state.settings.searchOn !== false,
+        hint: () => (state.settings.searchPlace === 'own' ? 'Moves on its own' : 'Moves with the app bar'),
+        options: [{ value: 'above', label: 'Above' }, { value: 'below', label: 'Below' }, { value: 'own', label: 'Own spot' }],
+        get: () => state.settings.searchPlace, set: (v) => { state.settings.searchPlace = v; save(); },
+        onChange: () => { applyTypeStyle(); dockMoved(); settingsUI.refresh(); },
+      },
+      {
+        type: 'slider', key: 'searchPos', label: 'Search height', min: 2, max: 85, step: 1, format: pct,
+        when: () => state.settings.searchPlace === 'own' && state.settings.searchOn !== false,
+        onChange: () => applyTypeStyle(),
+      },
+      {
+        type: 'segment', label: 'Search side',
+        when: () => state.settings.searchPlace === 'own' && state.settings.searchOn !== false,
+        options: [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Centre' }, { value: 'right', label: 'Right' }],
+        get: () => state.settings.searchAlign, set: (v) => { state.settings.searchAlign = v; save(); },
+        onChange: () => applyTypeStyle(),
       },
     ],
   },
@@ -1582,9 +1829,26 @@ const SETTINGS = [
     items: [
       {
         type: 'toggle', key: 'widgetsFree', label: 'Move widgets freely',
-        hint: () => (state.settings.widgetsFree ? 'Widgets stay exactly where you drop them' : 'Widgets snap to an invisible grid that shows while you move them'),
+        hint: () => (state.settings.widgetsFree ? 'Anywhere on screen, at any size: drag the top bar to move, the corner to resize' : 'Widgets snap to an invisible grid that shows while you move them'),
         onChange: () => widgets.render(),
       },
+    ],
+  },
+  {
+    id: 'glass',
+    title: 'Glass',
+    icon: ICON.glass,
+    summary: () => (glassIsDefault() ? 'As designed' : `Frost ${state.settings.glassBlur} · Tint ${state.settings.glassTint}%`),
+    items: [
+      {
+        type: 'custom',
+        render: (el) => { el.innerHTML = '<div class="s-hint">Widgets, the app bar, search, Keep watching and these panels are frosted glass: a blurred, more colourful view of what\u2019s behind them, a light tint, and a thin bright edge. The glass clock has its own settings, under Clock.</div>'; },
+      },
+      { type: 'slider', key: 'glassBlur', label: 'Frost', hint: 'How much the glass blurs what\u2019s behind it', min: 0, max: 40, step: 1, format: (v) => (+v ? v + 'px' : 'Clear'), onChange: () => applyGlass() },
+      { type: 'slider', key: 'glassTint', label: 'Tint', hint: 'Lower is more see-through, higher is darker and easier to read', min: 20, max: 170, step: 5, format: pct, onChange: () => applyGlass() },
+      { type: 'slider', key: 'glassSat', label: 'Colour', hint: 'How much colour from behind comes through', advanced: true, min: 100, max: 220, step: 5, format: pct, onChange: () => applyGlass() },
+      { type: 'slider', key: 'glassShine', label: 'Edge shine', hint: 'The light along each pane\u2019s edge', min: 0, max: 100, step: 5, format: pct, onChange: () => applyGlass() },
+      { type: 'buttons', buttons: [{ label: 'Reset glass', onClick: () => { for (const k of GLASS_KEYS) state.settings[k] = DEFAULT_SETTINGS[k]; applyGlass(); save(); settingsUI.refresh(); } }] },
     ],
   },
   {
@@ -1664,6 +1928,48 @@ const SETTINGS = [
         get: () => !!state.settings.splitModes,
         set: (v) => { setSplitModes(v); syncAdvanced(); },
       },
+      {
+        type: 'toggle', label: 'Switch by schedule', when: modesOn,
+        hint: () => `Work on weekdays from ${hourName(state.settings.scheduleStart)} to ${hourName(state.settings.scheduleEnd)}, Chill otherwise. Switching by hand lasts until the next change.`,
+        get: () => !!state.settings.modeSchedule,
+        set: (v) => { state.settings.modeSchedule = v; state.settings.scheduleLast = ''; save(); if (v) applySchedule(); },
+      },
+      {
+        type: 'slider', label: 'Work starts', when: () => modesOn() && !!state.settings.modeSchedule, min: 0, max: 23, step: 1, format: hourName,
+        get: () => state.settings.scheduleStart, set: (v) => { state.settings.scheduleStart = +v; state.settings.scheduleLast = ''; save(); applySchedule(); },
+      },
+      {
+        type: 'slider', label: 'Work ends', when: () => modesOn() && !!state.settings.modeSchedule, min: 0, max: 23, step: 1, format: hourName,
+        get: () => state.settings.scheduleEnd, set: (v) => { state.settings.scheduleEnd = +v; state.settings.scheduleLast = ''; save(); applySchedule(); },
+      },
+    ],
+  },
+  {
+    id: 'extras',
+    title: 'Extras',
+    icon: ICON.bar,
+    summary: () => [state.settings.minimalUI && 'Minimal', state.settings.bookmarksBar && 'Bookmarks', state.settings.tabsPanel && 'Tabs panel'].filter(Boolean).join(' · ') || 'Minimal look, bookmarks, tabs',
+    items: [
+      {
+        type: 'toggle', key: 'minimalUI', label: 'Minimal look',
+        hint: 'Hides the mode switch, top-right buttons, Settings and + until you point at them or use Tab',
+        onChange: () => applyTypeStyle(),
+      },
+      permToggle('bookmarksBar', ['bookmarks'], 'Bookmarks bar', 'Your Chrome bookmarks bar, under the top bar. Asks to read your bookmarks.', () => applyExtras()),
+      {
+        type: 'toggle', key: 'tabsPanel', label: 'Tabs panel',
+        hint: 'A top-right button with Saved for later, your open tabs and recently closed tabs',
+        onChange: () => { applyExtras(); fitTopbar(); },
+      },
+      {
+        type: 'custom',
+        render: (el) => {
+          el.innerHTML = `<div class="s-label"><div class="s-title">Keyboard shortcuts</div><div class="s-hint">
+            <kbd>/</kbd> or start typing: search · <kbd>Alt</kbd> <kbd>M</kbd> next mode · <kbd>Alt</kbd> <kbd>N</kbd> night mode ·
+            <kbd>Alt</kbd> <kbd>W</kbd> show or hide widgets · <kbd>Alt</kbd> <kbd>T</kbd> tabs panel · <kbd>Alt</kbd> <kbd>E</kbd> move &amp; resize · <kbd>Esc</kbd> close</div></div>`;
+        },
+      },
+      permToggle('laterMenu', ['contextMenus'], 'Save for later from the right-click menu', 'Adds “Save page for later” and “Save link for later” when you right-click a page'),
     ],
   },
   {
@@ -1676,8 +1982,24 @@ const SETTINGS = [
       {
         type: 'buttons', label: 'Backup file', hint: 'Apps, modes and settings (not wallpapers)',
         buttons: [
-          { label: 'Export', onClick: exportBackup },
+          { label: 'Export', onClick: () => exportBackup() },
           { label: 'Import', file: true, accept: 'application/json', onFile: importBackup },
+        ],
+      },
+      {
+        type: 'buttons', label: 'Backup with wallpapers', hint: 'Also your own wallpapers. The file can be large.',
+        buttons: [{ label: 'Export with wallpapers', onClick: (btn) => exportBackup({ walls: true, btn }) }],
+      },
+      {
+        type: 'toggle', key: 'syncAuto', label: 'Save to Chrome sync automatically',
+        hint: 'About half a minute after each change. Restoring on another computer is still up to you.',
+        onChange: (v) => { if (v) autoSync(); },
+      },
+      {
+        type: 'buttons', label: 'Chrome sync', hint: () => syncHint,
+        buttons: [
+          { label: 'Save to sync', onClick: syncSave },
+          { label: 'Restore', onClick: syncRestore },
         ],
       },
       {
@@ -1742,10 +2064,10 @@ function setClockTop(v) {
 /** Settings → Clock → Reset: everything in the section back to how it starts, for this mode.
     Position and fade go back to what the current wallpaper comes with. */
 async function resetClock() {
-  if (!(await uiConfirm({ title: 'Reset the clock?', message: 'Position, size, weight, fade, colour, 24-hour time, date and small clock go back to how they started.', confirmLabel: 'Reset' }))) return;
+  if (!(await uiConfirm({ title: 'Reset the clock?', message: 'Position, size, weight, fade, colour, glass, 24-hour time, date and small clock go back to how they started.', confirmLabel: 'Reset' }))) return;
   const st = state.settings, p = profile();
   const id = wallKey(p);
-  for (const k of ['clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockMini', 'clock24']) st[k] = DEFAULT_SETTINGS[k];
+  for (const k of ['clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockMini', 'clock24', 'clockDX', 'clockGlass', ...CLOCK_GLASS_KEYS]) st[k] = DEFAULT_SETTINGS[k];
   delete st.showDate;
   st.clockFade = BUILTINS[id]?.clockFade ?? currentWallRec?.clockFade ?? 0;
   if (p.wallClocks?.[id]) delete p.wallClocks[id].top;
@@ -1755,8 +2077,42 @@ async function resetClock() {
   save(); widgets.reset(); settingsUI.refresh();
 }
 
-async function exportBackup() {
+const blobToData = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+/** Your own wallpapers, with their pictures as data: URLs (Blobs can't go in JSON). */
+async function wallpapersForBackup() {
+  const out = [];
+  for (const w of await listWallpapers()) {
+    const rec = {};
+    for (const [k, v] of Object.entries(w)) {
+      if (v instanceof Blob) rec[k] = { blob: await blobToData(v) };
+      else if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) rec[k] = v;
+    }
+    out.push(rec);
+  }
+  return out;
+}
+/** Only pictures come back as Blobs; anything else that claims to be one is dropped. */
+async function restoreWallpapers(list) {
+  if (!Array.isArray(list)) return;
+  for (const w of list.slice(0, 100)) {
+    if (!w || typeof w.id !== 'string' || !w.id || w.id.length > 80) continue;
+    const rec = {};
+    let ok = true;
+    for (const [k, v] of Object.entries(w)) {
+      if (v && typeof v === 'object') {
+        if (typeof v.blob !== 'string' || !/^data:image\/(jpeg|png|webp|gif);base64,/.test(v.blob)) { ok = false; break; }
+        rec[k] = await (await fetch(v.blob)).blob();
+      } else if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) rec[k] = v;
+    }
+    if (ok && rec.bg instanceof Blob) await putWallpaper(rec).catch(() => {});
+  }
+}
+async function exportBackup({ walls = false, btn = null } = {}) {
+  const label = btn?.textContent;
+  if (btn) btn.textContent = 'Preparing…';
   const all = await store.getAll();
+  if (walls) all.wallpapers = await wallpapersForBackup().catch(() => []);
+  if (btn) btn.textContent = label;
   for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
   // The Events widget's calendar link is a secret address (anyone with it can read the calendar):
   // it stays on this computer too. After a restore, the widget asks to connect again.
@@ -1784,46 +2140,60 @@ async function resetEverything() {
   await removeEngine().catch(() => {});
   location.reload();
 }
-/**
- * What a backup may restore, checked before anything is saved. Only three things come in: the
- * main state (apps, modes, widgets, settings), notes, and app icons. Everything else in the file
- * (update records, sign-ins, caches) is ignored: those belong to this computer only, and a file
- * from someone else must never be able to set them (e.g. where Update now downloads from).
- * Throws when the file isn't a usable backup, so a broken file can't leave the new tab blank.
- */
-function checkBackup(data) {
-  const obj = (v) => v && typeof v === 'object' && !Array.isArray(v);
-  if (!obj(data) || !obj(data.state)) throw new Error('not a backup');
-  const st = data.state;
-  if (!Array.isArray(st.profiles) || !st.profiles.length || st.profiles.length > 20) throw new Error('no modes');
-  for (const p of st.profiles) {
-    if (!obj(p) || typeof p.id !== 'string' || !p.id || p.id.length > 60) throw new Error('bad mode');
-    if (p.apps != null && !Array.isArray(p.apps)) throw new Error('bad apps');
-    if (p.widgets != null && !Array.isArray(p.widgets)) throw new Error('bad widgets');
-    p.apps = (p.apps || []).filter((a) => obj(a) && typeof a.id === 'string' && typeof a.url === 'string');
-    p.widgets = (p.widgets || []).filter((w) => obj(w) && typeof w.id === 'string' && typeof w.type === 'string');
-    if (typeof p.name !== 'string') p.name = p.id;
-  }
-  if (st.settings != null && !obj(st.settings)) throw new Error('bad settings');
-  if (!st.profiles.some((p) => p.id === st.activeProfile)) st.activeProfile = st.profiles[0].id;
-  const out = { state: st };
-  if (obj(data.notes) && Array.isArray(data.notes.list)) {
-    out.notes = { ...data.notes, list: data.notes.list.filter((n) => obj(n) && typeof n.id === 'string') };
-  }
-  for (const [k, v] of Object.entries(data)) {
-    if (/^icon:[\w-]{1,60}$/.test(k) && typeof v === 'string' && v.startsWith('data:image/') && v.length < 3e6) out[k] = v;
-  }
-  return out;
-}
-
 async function importBackup(file) {
-  let data;
+  let data, raw;
   try {
-    data = checkBackup(JSON.parse(await file.text()));
+    raw = JSON.parse(await file.text());
+    data = checkBackup(raw);
   } catch {
     uiAlert({ title: 'Can’t import this file', message: 'That file isn’t a backup from this new tab page, or it’s damaged. Choose a file made with Export.' });
     return;
   }
+  await store.set(data);
+  await restoreWallpapers(raw.wallpapers).catch(() => {});
+  location.reload();
+}
+
+/* ---------- Chrome sync ---------- */
+let syncHint = 'Keep a copy of your apps, modes and settings in your Google account';
+syncInfo().then((t) => { if (t) syncHint = `Last saved to sync ${new Date(t).toLocaleString()}`; });
+async function syncPayload() {
+  const st = JSON.parse(JSON.stringify(state));
+  // Same as Export: the Events widget's secret calendar link stays on this computer.
+  for (const p of st.profiles || []) for (const w of p.widgets || []) if (w.type === 'agenda' && w.data?.url) delete w.data.url;
+  const later = (await store.get(LATER_KEY))[LATER_KEY];
+  return { betterTab: 1, state: st, ...(Array.isArray(later) ? { [LATER_KEY]: later.slice(0, 50) } : {}) };
+}
+// Waits for changes to settle (a slider drag is many saves), and stays well inside Chrome sync's
+// write limits. Failures (setup too big, offline) are noted, not shown: Save to sync shows them.
+let autoSyncTimer = 0;
+function autoSync() {
+  clearTimeout(autoSyncTimer);
+  autoSyncTimer = setTimeout(async () => {
+    try {
+      await syncPush(await syncPayload());
+      syncHint = `Saved to sync ${new Date().toLocaleString()}`;
+    } catch (e) { note('auto sync failed:', e); }
+  }, 30000);
+}
+async function syncSave(btn) {
+  btn.textContent = 'Saving…';
+  try {
+    await syncPush(await syncPayload());
+    syncHint = `Saved to sync ${new Date().toLocaleString()}. Restore it in BetterTab on another computer.`;
+  } catch (e) {
+    uiAlert({ title: 'Couldn’t save to Chrome sync', message: e.message || 'Try again later.' });
+  }
+  btn.textContent = 'Save to sync';
+  settingsUI.refresh();
+}
+async function syncRestore() {
+  let got;
+  try { got = await syncPull(); } catch (e) { uiAlert({ title: 'Couldn’t read Chrome sync', message: e.message || 'Try again later.' }); return; }
+  if (!got) { uiAlert({ title: 'Nothing in Chrome sync yet', message: 'Use Save to sync on the computer whose setup you want first.' }); return; }
+  if (!(await uiConfirm({ title: 'Restore from Chrome sync?', message: `Replaces this computer’s apps, modes and settings with the copy saved ${new Date(got.at).toLocaleString()}. Notes and wallpapers stay.`, confirmLabel: 'Restore' }))) return;
+  let data;
+  try { data = checkBackup(got.data); } catch { uiAlert({ title: 'Can’t restore', message: 'The copy in Chrome sync is damaged. Save it again from the other computer.' }); return; }
   await store.set(data);
   location.reload();
 }
@@ -1959,8 +2329,12 @@ function applyClockTop(v = currentClockTop()) {
   if (!iw || !ih) { root.setProperty('--clock-top', v + 'vh'); root.removeProperty('--wall-h'); return; }
   const dh = ih * Math.max(W / iw, H / ih);   // the picture's height on screen (object-fit: cover)
   const y = (H - dh) * 0.42;                   // how far it's shifted up (object-position: 50% 42%)
-  root.setProperty('--clock-top', (y + (v / 100) * dh) + 'px');
+  // On short, wide windows the picture overflows a lot and the clock can land above the top edge,
+  // cutting the date off. Keep at least room for the date line.
+  const minTop = document.body.classList.contains('has-bm-bar') ? 50 : 12; // below the bookmarks bar
+  root.setProperty('--clock-top', Math.max(minTop, y + (v / 100) * dh) + 'px');
   root.setProperty('--wall-h', dh + 'px');
+  if (state?.settings.clockGlass) placeGlassClock();
 }
 addEventListener('resize', () => applyClockTop());
 const wallBg = $('#wallBg'), wallFg = $('#wallFg');
@@ -1971,6 +2345,102 @@ const loadImg = (el, src) => new Promise((resolve) => {
   el.onload = () => resolve(); el.onerror = () => resolve();
   el.src = src;
 });
+
+// ---- Glass (Settings → Glass, and Clock → Glass) ----
+const glassIsDefault = () => GLASS_KEYS.every((k) => +(state.settings[k] ?? DEFAULT_SETTINGS[k]) === DEFAULT_SETTINGS[k]);
+function applyGlass() {
+  const st = state.settings, root = document.documentElement.style;
+  const v = (k) => +(st[k] ?? DEFAULT_SETTINGS[k]);
+  root.setProperty('--g-blur', v('glassBlur'));
+  root.setProperty('--g-k', v('glassTint') / 100);
+  root.setProperty('--g-sat', v('glassSat') / 100);
+  root.setProperty('--g-shine', v('glassShine') / 100);
+  document.body.classList.toggle('glass-custom', !glassIsDefault()); // until then, each surface keeps its designed look
+}
+// The glass clock's scene: a copy of the wallpaper, blurred by the clock's Frost, that the SVG
+// filter #clockGlass shows through the digits. Made once per picture, frost and window size.
+let glassUrl = '', glassKey = '';
+function scheduleGlassWall() { clearTimeout(scheduleGlassWall.t); scheduleGlassWall.t = setTimeout(makeGlassWall, 120); }
+async function makeGlassWall() {
+  if (!state.settings.clockGlass) return;
+  const iw = wallBg.naturalWidth, ih = wallBg.naturalHeight;
+  if (!iw || !ih) return;
+  const own = +(state.settings.clockGlassFrost ?? DEFAULT_SETTINGS.clockGlassFrost); // px on screen
+  const wb = +(state.settings.wallBlur || 0); // Wallpaper blur: the scene behind is already that soft
+  const frost = Math.hypot(own, wb);
+  const key = `${wallBg.currentSrc}|${frost}|${innerWidth}x${innerHeight}`;
+  if (key === glassKey) return;
+  glassKey = key;
+  try {
+    const W = Math.min(1600, iw), H = Math.max(1, Math.round(W * ih / iw));
+    const shown = Math.max(innerWidth, innerHeight * iw / ih); // the picture's width on screen (cover)
+    const px = frost * W / shown; // the same blur, in the copy's pixels
+    const bmp = await createImageBitmap(wallBg, { resizeWidth: W, resizeHeight: H, resizeQuality: 'medium' });
+    const c = new OffscreenCanvas(W, H), g = c.getContext('2d');
+    g.filter = px > 0.3 ? `blur(${px}px) saturate(1.15)` : 'saturate(1.15)';
+    const pad = px * 2.5; // drawn a little larger so the blur doesn't darken the edges
+    g.drawImage(bmp, -pad, -pad, W + pad * 2, H + pad * 2);
+    bmp.close?.();
+    const blob = await c.convertToBlob({ type: 'image/jpeg', quality: 0.86 });
+    if (key !== glassKey) return; // a newer one is on its way
+    const old = glassUrl;
+    glassUrl = URL.createObjectURL(blob);
+    $('#cgWall').setAttribute('href', glassUrl);
+    placeGlassClock();
+    if (old) URL.revokeObjectURL(old);
+  } catch { glassKey = ''; /* keeps the plain frosted look */ }
+}
+addEventListener('resize', () => { if (state.settings.clockGlass) scheduleGlassWall(); });
+// The clock rises in and fades between modes; line the scene up again once it has settled.
+for (const ev of ['animationend', 'transitionend']) {
+  clockEl.parentElement.addEventListener(ev, () => { if (state?.settings.clockGlass) placeGlassClock(); });
+}
+// Lines the scene in the filter up with the wallpaper on screen, so each digit shows what's right
+// behind it, and scales the rim and bend to the clock's size. Runs when the clock moves or changes.
+function placeGlassClock() {
+  if (!state.settings.clockGlass || state.settings.clockMini) return;
+  const iw = wallBg.naturalWidth, ih = wallBg.naturalHeight;
+  if (!iw || !ih) return;
+  const W = innerWidth, H = innerHeight;
+  // .wall grows a little with Wallpaper blur (transform: scale, about its centre): match it.
+  const grow = 1 + (+(state.settings.wallBlur || 0)) * 0.006;
+  const k = Math.max(W / iw, H / ih) * grow, dw = iw * k, dh = ih * k;
+  const r = clockEl.getBoundingClientRect();
+  const m = new DOMMatrix(getComputedStyle(clockEl.parentElement).transform); // minus the rise animation
+  const img = $('#cgWall');
+  const x0 = W / 2 + ((W - dw / grow) * 0.5 - W / 2) * grow; // the cover position, scaled about the centre
+  const y0 = H / 2 + ((H - dh / grow) * 0.42 - H / 2) * grow;
+  img.setAttribute('x', x0 - (r.left - m.m41));
+  img.setAttribute('y', y0 - (r.top - m.m42));
+  img.setAttribute('width', dw); img.setAttribute('height', dh);
+  const f = (parseFloat(getComputedStyle(clockEl).fontSize) || 300) / 300; // tuned at a 300px clock
+  const v = (k) => +(state.settings[k] ?? DEFAULT_SETTINGS[k]);
+  const depth = v('clockGlassDepth') / 100, disp = v('clockGlassDisp') / 100, milk = v('clockGlassMilk') / 100, shine = v('clockGlassShine') / 100;
+  const set = (id, attr, val) => $(id).setAttribute(attr, val);
+  // The lens: the digits' shape rounded over (thicker glass curves further in), its slope across and
+  // down, and how far that slope bends the scene. Red bends a touch less and blue a touch more.
+  const sigma = (3 + depth * 6) * f;
+  set('#cgBump', 'stdDeviation', sigma.toFixed(2));
+  const gain = (1.3 * sigma / f / 6).toFixed(3); // so the slope across an edge spans the whole map
+  for (const id of ['#cgSlopeX', '#cgSlopeY']) set(id, 'kernelMatrix', `-${gain} 0 0 0 ${gain}`);
+  const bend = depth * 70 * f;
+  set('#cgBendR', 'scale', (bend * (1 - disp * 0.35)).toFixed(2));
+  set('#cgBendG', 'scale', bend.toFixed(2));
+  set('#cgBendB', 'scale', (bend * (1 + disp * 0.35)).toFixed(2));
+  // Milk: lighter and a little less colourful
+  set('#cgSat', 'values', (1.05 + 0.35 * (1 - milk)).toFixed(2));
+  for (const ch of 'RGB') { set('#cgMilk' + ch, 'slope', (1.02 - milk * 0.45).toFixed(3)); set('#cgMilk' + ch, 'intercept', (0.04 + milk * 0.5).toFixed(3)); }
+  // The rim and the light on it: from Light from, and softer from the opposite side
+  set('#cgErode', 'radius', Math.max(1, 1.4 * f).toFixed(2));
+  set('#cgShadeBlur', 'stdDeviation', (4 * f).toFixed(2));
+  set('#cgRim', 'values', `0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 ${(0.06 + shine * 0.45).toFixed(2)} 0`);
+  set('#cgSpec1', 'specularConstant', (0.3 + shine * 1.6).toFixed(2));
+  set('#cgSpec2', 'specularConstant', (0.15 + shine * 0.9).toFixed(2));
+  for (const id of ['#cgSpec1', '#cgSpec2']) set(id, 'surfaceScale', (5 * f).toFixed(2));
+  const light = v('clockGlassLight');
+  set('#cgLight1', 'azimuth', light);
+  set('#cgLight2', 'azimuth', (light + 180) % 360);
+}
 
 // Text that sits right on the wallpaper (date, clock, "Keep watching") turns dark when the
 // picture behind it is light, so it stays readable on a white or pale wallpaper.
@@ -2025,6 +2495,8 @@ function applyClockColor() {
   const fill = tone === 'white' || tone === 'dark' ? null : clockFill();
   document.body.classList.toggle('clock-tint', !!fill);
   document.body.classList.toggle('clock-dark', tone === 'dark'); // clock, date and weather
+  document.body.classList.toggle('clock-glass', !!state.settings.clockGlass);
+  if (state.settings.clockGlass) { scheduleGlassWall(); placeGlassClock(); }
   if (fill) document.documentElement.style.setProperty('--clock-fill', fill);
   const fade = (state.settings.clockFade ?? 0) / 100;
   document.body.classList.toggle('clock-fade-off', !fade);
@@ -2492,7 +2964,7 @@ function updateContinueEdges() {
   }
 }
 continueRow.addEventListener('scroll', updateContinueEdges, { passive: true });
-new ResizeObserver(updateContinueEdges).observe(continueRow);
+new ResizeObserver(nextFrame(updateContinueEdges)).observe(continueRow);
 new MutationObserver(() => requestAnimationFrame(updateContinueEdges)).observe(continueRow, { childList: true });
 continueRow.addEventListener('wheel', (e) => {
   if (continueRow.scrollWidth <= continueRow.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
@@ -2647,6 +3119,7 @@ function watchCard(svc, rec) {
 /* ============================ search ============================ */
 
 const searchEl = $('#search');
+
 let tabEngine = null;
 const searchUI = createSearch({
   root: searchEl,
@@ -2677,13 +3150,42 @@ function applySearchOn() {
 
 const widgetLayer = $('#widgetLayer');
 // Edge stacks stop just above the bar and the Keep watching cards.
+/** Clock, search and app bar back where and how big they started (Move & resize → Reset). */
+function resetLayout() {
+  const st = state.settings;
+  for (const k of ['dockPos', 'dockAlign', 'dockX', 'barScale', 'searchPlace', 'searchPos', 'searchAlign', 'searchX', 'searchScale', 'clockDX', 'clockScale']) st[k] = DEFAULT_SETTINGS[k];
+  const p = profile(), id = wallKey(p);
+  if (p.wallClocks?.[id]) delete p.wallClocks[id].top;
+  applyClockTop();
+  save(); applyTypeStyle(); dockMoved(); settingsUI.refresh();
+}
+// The bar moved: widgets and arrows fit themselves around its new place (after the move has painted).
+function dockMoved() { requestAnimationFrame(() => { updateWidgetBounds(); updateArrows(); }); }
+/** Widgets get the tallest stretch of screen that the app bar and the search (when it has its own
+    spot) leave free: above them, below them, or between them. Wherever you move those, widgets
+    still have room to move in. */
+function freeBand(top, bottom, noWatch) {
+  const spans = [];
+  const d = dockStack.getBoundingClientRect();
+  if (d.height) spans.push([(noWatch ? dockTopWithoutWatch() : d.top) - 14, d.bottom + 14]);
+  const s = document.querySelector('#searchWrap #search');
+  if (s && !s.hidden) { const r = s.getBoundingClientRect(); if (r.height) spans.push([r.top - 14, r.bottom + 14]); }
+  spans.sort((a, b) => a[0] - b[0]);
+  let best = { top, bottom: top }, at = top;
+  for (const [a, b] of [...spans, [bottom, bottom]]) {
+    const end = Math.min(a, bottom);
+    if (end - at > best.bottom - best.top) best = { top: at, bottom: end };
+    at = Math.max(at, b);
+  }
+  return best;
+}
 function updateWidgetBounds() {
   const top = dockStack.getBoundingClientRect().top;
   widgetLayer.style.setProperty('--w-bottom', Math.max(120, innerHeight - top + 14) + 'px');
   if (state) widgets.render(); // the grid ends just above the bar
 }
 addEventListener('resize', updateWidgetBounds);
-new ResizeObserver(updateWidgetBounds).observe(dockStack);
+new ResizeObserver(nextFrame(updateWidgetBounds)).observe(dockStack);
 // Opening a tab: the widgets are placed once, with everything around them ready, then fade in.
 let widgetsShown = false;
 function showWidgetsFirst() {
@@ -2711,15 +3213,16 @@ const widgets = createWidgetLayer({
   // Left and right edges line up with the mode switcher and the night button.
   // { noWatch: true } measures as if Keep watching were off (hidden for a moment in the same
   // frame, so nothing flashes): the widget limit never counts its space.
-  getBounds: ({ noWatch = false } = {}) => {
+  getBounds: ({ noWatch = false, whole = false } = {}) => {
     const topEl = $('#profiles').hidden ? $('#nightBtn') : $('#profiles');
-    const right = $('#nightBtn').getBoundingClientRect().right || innerWidth - 16;
+    // Free widgets: the whole screen below the top bar.
+    if (whole) return { left: 8, right: innerWidth - 8, top: topEl.getBoundingClientRect().bottom + 10, bottom: innerHeight - 8 };
+    const right = $('#settingsBtn').getBoundingClientRect().right || innerWidth - 16; // the top bar's last button
     const left = $('#profiles').hidden ? innerWidth - right : $('#profiles').getBoundingClientRect().left;
     return {
       left,
       right,
-      top: topEl.getBoundingClientRect().bottom + 14,
-      bottom: (noWatch ? dockTopWithoutWatch() : dockStack.getBoundingClientRect().top) - 14,
+      ...freeBand(topEl.getBoundingClientRect().bottom + 14, innerHeight - 14, noWatch),
     };
   },
 });
@@ -2843,8 +3346,24 @@ async function boot() {
   if (state !== got.state || firstNotes) await store.set({ state });
   // Load every mode's icons before widgets draw, so app folders show real icons, not letters.
   await loadIcons(state.profiles.flatMap((p) => p.apps));
+  applySchedule({ instant: true });
   document.body.dataset.mode = state.activeProfile;
   applyTypeStyle();
+  initLayoutEdit({
+    settings: () => state.settings,
+    save,
+    apply: () => applyTypeStyle(),
+    moved: () => { dockMoved(); settingsUI.refresh(); },
+    clockTop: () => currentClockTop(),
+    setClockTop: (v) => setClockTop(Math.round(v * 2) / 2),
+    wallHeight: () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--wall-h')) || innerHeight,
+    beforeStart: () => { closeSettings(); setDrawer(false); },
+    reset: () => resetLayout(),
+  });
+  // Before Settings: its Extras toggles read their state through initExtras' context.
+  initExtras({ settings: () => state.settings, save, refreshSettings: () => settingsUI?.refresh(), fitTopbar: () => fitTopbar(),
+    // The bookmarks bar came or went: the clock, top bar and widgets make room for it.
+    relayout: () => { applyClockTop(); fitTopbar(); if (widgetsShown) updateWidgetBounds(); } });
   initSettings();
   applyWallpaper();
   applyNight();
@@ -2890,6 +3409,7 @@ async function boot() {
     applyNight();
     applyWidgetsShown();
     applySearchOn();
+    applyExtras();
     searchUI.refresh();
     renderProfiles();
     if (!document.activeElement?.closest?.('.widget')) widgets.reset();

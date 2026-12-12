@@ -53,6 +53,11 @@
     "identity",
     "declarativeNetRequestWithHostAccess"
   ],
+  "optional_permissions": [
+    "bookmarks",
+    "sessions",
+    "contextMenus"
+  ],
   "host_permissions": [
     "<all_urls>"
   ],
