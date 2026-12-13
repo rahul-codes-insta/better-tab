@@ -7,7 +7,7 @@
 import * as store from './store.js';
 import { note } from './quiet-errors.js';
 
-export const REPO = 'rahul-codes-insta/better-tab';
+export const REPO = 'LiLCavee/better-tab';
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const PAGES = `https://github.com/${REPO}/releases`;
 // The zip this repository publishes. v1 installs whichever asset is named like a zip and

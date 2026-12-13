@@ -1,4 +1,5 @@
 import { note } from './quiet-errors.js'; // first: keeps handled failures off chrome://extensions
+import { checkBackup } from './backup.js';
 import * as store from './store.js';
 import {
   normalizeUrl, prettyName, scanPage, resolveIcon, resolveLocalIcon,
@@ -1787,47 +1788,18 @@ async function resetEverything() {
   await removeEngine().catch(() => {});
   location.reload();
 }
-/**
- * What a backup may restore, checked before anything is saved. Only three things come in: the
- * main state (apps, modes, widgets, settings), notes, and app icons. Everything else in the file
- * (update records, sign-ins, caches) is ignored: those belong to this computer only, and a file
- * from someone else must never be able to set them (e.g. where Update now downloads from).
- * Throws when the file isn't a usable backup, so a broken file can't leave the new tab blank.
- */
-function checkBackup(data) {
-  const obj = (v) => v && typeof v === 'object' && !Array.isArray(v);
-  if (!obj(data) || !obj(data.state)) throw new Error('not a backup');
-  const st = data.state;
-  if (!Array.isArray(st.profiles) || !st.profiles.length || st.profiles.length > 20) throw new Error('no modes');
-  for (const p of st.profiles) {
-    if (!obj(p) || typeof p.id !== 'string' || !p.id || p.id.length > 60) throw new Error('bad mode');
-    if (p.apps != null && !Array.isArray(p.apps)) throw new Error('bad apps');
-    if (p.widgets != null && !Array.isArray(p.widgets)) throw new Error('bad widgets');
-    p.apps = (p.apps || []).filter((a) => obj(a) && typeof a.id === 'string' && typeof a.url === 'string');
-    // Unknown widget types are skipped so the rest of the backup still imports.
-    p.widgets = (p.widgets || []).filter((w) => obj(w) && typeof w.id === 'string' && typeof w.type === 'string' && isKnownWidget(w.type));
-    if (typeof p.name !== 'string') p.name = p.id;
-  }
-  if (st.settings != null && !obj(st.settings)) throw new Error('bad settings');
-  if (!st.profiles.some((p) => p.id === st.activeProfile)) st.activeProfile = st.profiles[0].id;
-  const out = { state: st };
-  if (obj(data.notes) && Array.isArray(data.notes.list)) {
-    out.notes = { ...data.notes, list: data.notes.list.filter((n) => obj(n) && typeof n.id === 'string') };
-  }
-  for (const [k, v] of Object.entries(data)) {
-    if (/^icon:[\w-]{1,60}$/.test(k) && typeof v === 'string' && v.startsWith('data:image/') && v.length < 3e6) out[k] = v;
-  }
-  return out;
-}
-
 async function importBackup(file) {
   let data;
   try {
-    data = checkBackup(JSON.parse(await file.text()));
+    if (file.size > 20 * 1024 * 1024) throw new Error('backup too large');
+    data = checkBackup(JSON.parse(await file.text()), isKnownWidget);
   } catch {
-    uiAlert({ title: 'Can’t import this file', message: 'That file isn’t a backup from this new tab page, or it’s damaged. Choose a file made with Export.' });
+    uiAlert({ title: 'Can’t import this file', message: 'The backup is invalid, damaged, or larger than 20 MB. Choose a valid file made with Export.' });
     return;
   }
+  if (!(await uiConfirm({ title: 'Restore backup?', message: 'This replaces your current apps, modes and settings, and replaces notes if the backup contains them. Export your current data first if you want to keep it.', confirmLabel: 'Restore backup', danger: true }))) return;
+  clearTimeout(saveTimer);
+  selfWrite = true;
   await store.set(data);
   location.reload();
 }

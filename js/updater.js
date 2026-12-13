@@ -83,18 +83,34 @@ async function folderToUpdate(beforePick) {
 }
 
 /* ---------- download, unpack, write ---------- */
-async function download(url, onProgress) {
-  const r = await fetch(url, { credentials: 'omit', cache: 'no-store' });
+// Cap the compressed response too: unzip's limits only apply after the download.
+export const MAX_DOWNLOAD = 100 * 1024 * 1024;
+export async function download(url, onProgress, { maxBytes = MAX_DOWNLOAD, fetcher = fetch } = {}) {
+  const r = await fetcher(url, { credentials: 'omit', cache: 'no-store' });
   if (!r.ok) throw new Error(`Couldn’t download the update (${r.status}).`);
-  const total = +r.headers.get('content-length') || 0;
-  if (!r.body || !total) return r.arrayBuffer();
+  const total = Number(r.headers.get('content-length')) || 0;
+  if (total > maxBytes) {
+    await r.body?.cancel().catch(() => {});
+    throw new Error('The update download is too large.');
+  }
+  // Without a stream we cannot limit memory use before reading, so fail closed.
+  if (!r.body) throw new Error('This browser cannot stream the update download.');
   const reader = r.body.getReader(), parts = [];
   let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value); got += value.length;
-    onProgress?.(got / total);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      got += value.length;
+      if (got > maxBytes) throw new Error('The update download is too large.');
+      parts.push(value);
+      if (total) onProgress?.(Math.min(1, got / total));
+    }
+  } catch (err) {
+    await reader.cancel().catch(() => {});
+    throw err;
+  } finally {
+    reader.releaseLock();
   }
   return new Blob(parts).arrayBuffer();
 }
