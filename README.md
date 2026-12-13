@@ -5,7 +5,7 @@
 <p align="center"><b>A new tab that feels like a quiet place, not another to-do list.</b></p>
 
 <p align="center">
-  <a href="https://github.com/rahul-codes-insta/better-tab/releases/latest"><img src="https://img.shields.io/github/v/release/rahul-codes-insta/better-tab?label=release&color=7a86ff" alt="Latest release"></a>
+  <a href="https://github.com/LiLCavee/better-tab/releases/latest"><img src="https://img.shields.io/github/v/release/LiLCavee/better-tab?label=release&color=7a86ff" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white" alt="Chrome Manifest V3">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/PRs-welcome-ff7aa8" alt="Pull requests welcome">
@@ -14,7 +14,7 @@
 <p align="center"><img src="assets/screenshot.jpg" width="820" alt="BetterTab: a large clock sitting behind rolling hills at dusk, with a search bar and a small dock of apps below"></p>
 
 <p align="center">
-  <a href="https://github.com/rahul-codes-insta/better-tab/releases/latest/download/BetterTab.zip"><img src="https://img.shields.io/badge/Download-BetterTab-7a86ff?style=for-the-badge&logo=googlechrome&logoColor=white" height="44" alt="Download BetterTab"></a>
+  <a href="https://github.com/LiLCavee/better-tab/releases/latest/download/BetterTab.zip"><img src="https://img.shields.io/badge/Download-BetterTab-7a86ff?style=for-the-badge&logo=googlechrome&logoColor=white" height="44" alt="Download BetterTab"></a>
 </p>
 
 <p align="center"><b>Set up in about a minute:</b></p>
@@ -29,6 +29,8 @@
 <p align="center"><sub>Full steps, other browsers and updating: <a href="#install-in-chrome">Install in Chrome</a> · "Manifest file is missing"? See <a href="#troubleshooting">Troubleshooting</a></sub></p>
 
 ---
+
+This fork is maintained by [LiLCavee](https://github.com/LiLCavee). BetterTab was originally created by [Rahul Codes](https://github.com/rahul-codes-insta); the original project and its contributors remain credited.
 
 ## Why BetterTab
 
@@ -86,7 +88,7 @@ A few ideas guide every decision:
 
 BetterTab isn't on the Chrome Web Store yet, so you load it yourself. It takes about a minute.
 
-1. **Download it.** Click **[Download BetterTab](https://github.com/rahul-codes-insta/better-tab/releases/latest/download/BetterTab.zip)**, or get `BetterTab.zip` from the [latest release](https://github.com/rahul-codes-insta/better-tab/releases/latest).
+1. **Download it.** Click **[Download BetterTab](https://github.com/LiLCavee/better-tab/releases/latest/download/BetterTab.zip)**, or get `BetterTab.zip` from the [latest release](https://github.com/LiLCavee/better-tab/releases/latest).
 2. **Unzip it** somewhere it can stay, for example your Documents folder. You get a folder called `BetterTab`. Chrome loads the extension from this folder, so don't delete or move it afterwards.
 3. **Open the extensions page.** Type `chrome://extensions` in the address bar and press Enter.
 4. **Turn on Developer mode** with the switch in the top-right corner.
@@ -114,7 +116,7 @@ Then click **Load unpacked** again and pick the folder where you can see `manife
 
 BetterTab tells you when a new release is out: a small notice appears in the corner of the new tab.
 
-**One click:** press **Update now**. The first time, your browser asks you to pick your `BetterTab` folder and allow BetterTab to edit it (it remembers the folder after that). BetterTab then downloads the release from GitHub, puts the new files in that folder and restarts itself. You can also start it from **Settings → About → Update now**.
+**One click:** press **Update now**. This fork checks releases from `LiLCavee/better-tab`. If you installed the original project, install this fork manually once; the original updater does not check this fork. The first time, your browser asks you to pick your `BetterTab` folder and allow BetterTab to edit it (it remembers the folder after that). BetterTab then downloads the release from GitHub, puts the new files in that folder and restarts itself. You can also start it from **Settings → About → Update now**.
 
 **By hand:** download the new release, unzip it over the old folder, then press the **↻ reload** button on BetterTab's card in `chrome://extensions`.
 
@@ -151,13 +153,13 @@ Click **Remove** on BetterTab's card in `chrome://extensions`. This also deletes
 
 ## Privacy
 
-BetterTab has no backend. It doesn't collect analytics, doesn't use cookies and doesn't send your data anywhere.
+BetterTab has no backend or analytics. It stores your settings locally, but contacts third-party services for the features described below; those services receive the information needed to answer each request and your network address.
 
 - **Settings, apps, notes, widgets and wallpapers** are stored in your browser (`chrome.storage` and IndexedDB).
 - **Keep watching** reads only the title, episode, poster and progress from the video player on Prime Video, Netflix and JioHotstar, and saves them on this computer. Turning it off deletes what was saved.
 - **Gmail accounts** reads Gmail's own inbox feed (`mail.google.com/mail/u/0/feed/atom`, `/u/1`, …) with your browser's existing Gmail sign-in, to learn which email is at each number. Nothing else is used, and the list is kept on this computer and left out of backups.
 - **Update check:** once a day BetterTab asks GitHub (`api.github.com`) for the latest release, to tell you when a new version is out. It sends nothing about you, and you can turn it off in **Settings → About**.
-- **Network requests** are made only for what you use: app icons (from the sites themselves, the App Store, or Brandfetch if you add a key), weather from [Open-Meteo](https://open-meteo.com/), the depth model from Hugging Face when you choose to download it, and the services you connect in widgets (Google Calendar, GitHub, GitLab, Jira, Pinterest). Tokens for those stay on this computer and are left out of backups.
+- **Network requests** are made only for what you use: app icons (from the sites themselves, the App Store, or Brandfetch if you add a key), weather from [Open-Meteo](https://open-meteo.com/) (coordinates for forecasts and city names for searches), the depth model from Hugging Face when you choose to download it, and the services you connect in widgets (Google Calendar, GitHub, GitLab, Jira, Pinterest). Tokens for those stay on this computer and are left out of backups.
 
 ### Why it asks for these permissions
 
@@ -167,7 +169,14 @@ BetterTab has no backend. It doesn't collect analytics, doesn't use cookies and 
 | `favicon` | Show site icons for your apps |
 | `geolocation` | Local weather, only if you allow it (you can type a city instead) |
 | `identity` | Sign in to Pinterest for the Pinterest widget |
+| `declarativeNetRequestWithHostAccess` | Suppress Gmail feed sign-in prompts for account discovery |
 | Access to all sites | Find app icons from any site you add, and read watch progress on streaming sites |
+
+### Backups and safer updates
+
+Use **Settings → Advanced settings → Backup** to export or import a JSON backup. Imports are limited to 20 MB, checked before saving, and require confirmation before replacing your current settings and any included notes. Export a backup first if you may want to undo a restore. Wallpapers are not included; watch history may be included in exports, although it is not restored. Sign-ins, integration tokens, the calendar link and update records are excluded.
+
+Update downloads are limited to 100 MB before unpacking. If an in-place update is interrupted by a browser or computer crash, download the release and replace the extension folder manually before reloading it.
 
 ## Project structure
 
@@ -192,6 +201,8 @@ better-tab/
 
 There's no build step. Edit a file, press **↻ reload** on the extension card, and open a new tab.
 
+Run the unit tests with Node.js 22 or later: `node --test tests/*.test.mjs`. See `tests/browser-smoke.mjs` for a browser smoke test of the standalone preview; also manually load the unpacked extension to test extension-only APIs and permissions.
+
 ## Contributing
 
 BetterTab is open source, and contributions of every size are welcome: a bug report, a typo fix, a new widget, a wallpaper, or a whole new idea.
@@ -209,7 +220,7 @@ A few things that keep the project feeling like itself:
 - **Keep it light.** Plain JavaScript modules, no frameworks, no build tools.
 - **Respect reduced motion.** Animations should be skipped when the system asks for less motion.
 
-Not sure where to start? Open an [issue](https://github.com/rahul-codes-insta/better-tab/issues) to report a bug, suggest a feature, or ask a question.
+Not sure where to start? Open an [issue](https://github.com/LiLCavee/better-tab/issues) to report a bug, suggest a feature, or ask a question.
 
 ## Roadmap
 
@@ -218,7 +229,7 @@ Not sure where to start? Open an [issue](https://github.com/rahul-codes-insta/be
 - Firefox support
 - Sync settings across your computers (optional)
 
-Have an idea? [Open an issue](https://github.com/rahul-codes-insta/better-tab/issues/new).
+Have an idea? [Open an issue](https://github.com/LiLCavee/better-tab/issues/new).
 
 ## Acknowledgements
 

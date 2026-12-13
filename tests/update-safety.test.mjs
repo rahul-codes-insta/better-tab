@@ -13,7 +13,7 @@ const { pickReleaseZip, isReleaseZip, compareVersions, RELEASE_ZIP } = await imp
 
 const enc = new TextEncoder();
 const manifest = (version) => JSON.stringify({ name: 'BetterTab', version });
-const zip = (name, tag = 'v9') => `https://github.com/rahul-codes-insta/better-tab/releases/download/${tag}/${name}`;
+const zip = (name, tag = 'v9') => `https://github.com/LiLCavee/better-tab/releases/download/${tag}/${name}`;
 
 function toBytes(data) {
   if (typeof data === 'string') return enc.encode(data);
@@ -98,17 +98,13 @@ async function textAt(root, path) {
 }
 const filesOf = (entries) => new Map(entries.map(([path, text]) => [path, enc.encode(text)]));
 
-test('v1 can still install BetterTab.zip, and a later update prefers that name', () => {
+test('fork releases use BetterTab.zip and only the configured repository is accepted', () => {
   const published = zip('BetterTab.zip', 'v1');
-  // The check shipped in v1: a zip URL under this repo's releases.
-  const v1Accepts = (u) => typeof u === 'string'
-    && u.startsWith('https://github.com/rahul-codes-insta/better-tab/releases/download/')
-    && /\.zip$/i.test(u);
   assert.equal(RELEASE_ZIP, 'BetterTab.zip');
-  assert.equal(v1Accepts(published), true);
   assert.equal(isReleaseZip(published), true);
   assert.equal(isReleaseZip(zip('Source.zip')), false);
   assert.equal(isReleaseZip('https://example.com/BetterTab.zip'), false);
+  assert.equal(isReleaseZip('https://github.com/rahul-codes-insta/better-tab/releases/download/v1/BetterTab.zip'), false);
   assert.equal(pickReleaseZip([
     { name: 'Source.zip', browser_download_url: zip('Source.zip') },
     { name: 'BetterTab.zip', browser_download_url: zip('BetterTab.zip', 'v1.0.1') },
