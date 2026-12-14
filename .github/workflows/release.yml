@@ -1,0 +1,28 @@
+# Push a tag like v1.2.0 to publish a release with BetterTab.zip (the same zip "Update now" installs).
+# The tag must match "version" in manifest.json. tests/ and .github/ are left out (see .gitattributes).
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tests
+        run: node --test tests/*.test.mjs
+      - name: Tag matches manifest version
+        run: |
+          v=$(node -p "require('./manifest.json').version")
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME but manifest.json says $v"; exit 1; }
+      - name: Build BetterTab.zip
+        run: git archive --format=zip --prefix=BetterTab/ -o BetterTab.zip HEAD
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" BetterTab.zip --title "BetterTab ${GITHUB_REF_NAME#v}" --generate-notes

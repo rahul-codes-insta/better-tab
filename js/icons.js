@@ -18,6 +18,8 @@
 // Anything with transparency, or too small to fill a tile, is placed on an
 // opaque rounded-square background so every icon looks like an app icon.
 
+import { inertHtml } from './logic.js';
+
 const SIZE = 256;
 const hasChrome = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL;
 
@@ -138,8 +140,7 @@ export async function scanPage(pageUrl) {
     // name belong to that page, not to the app the user asked for.
     const bare = (u) => new URL(u).hostname.replace(/^www\./, '');
     if (bare(base) !== bare(pageUrl)) { result.trusted = false; return result; }
-    const html = await r.text();
-    doc = new DOMParser().parseFromString(html, 'text/html');
+    doc = new DOMParser().parseFromString(inertHtml(await r.text(), { headOnly: true }), 'text/html');
   } catch {
     return result;
   }

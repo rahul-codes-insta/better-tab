@@ -50,6 +50,8 @@ A few ideas guide every decision:
 - Four built-in wallpapers (Dusk, Glen, Mist and Mountains), each with its own clock position and fade
 - Clock colours picked from your wallpaper, plus Default, Dark and a colour picker of your own
 - Clock size, weight, fade and position, wallpaper blur, small clock in the top bar, 12/24-hour time
+- A liquid glass clock, like the iOS lock screen: the scene bends through the digits and light catches the rim. Pick Liquid, Frosted or Clear, then fine-tune frost, depth, milk, shine, rainbow and where the light comes from
+- Frosted glass for widgets, the app bar, search and panels, with its own frost, tint, colour and edge shine
 - Text turns dark automatically on light wallpapers so it stays readable
 - Night mode that dims everything for late evenings
 
@@ -133,7 +135,7 @@ Click **Remove** on BetterTab's card in `chrome://extensions`. This also deletes
 - **Switch modes:** use the Chill / Work pills in the top-left corner.
 - **Add a widget:** press **+**, open the Widgets tab and pick one. Right-click a widget, or use its gear, for its settings.
 - **Change the wallpaper:** open **Settings → Wallpaper**.
-- **Change the clock:** open **Settings → Clock** for its position, size and 12/24-hour time. Turn on **Advanced settings** for colour, fade, weight and more.
+- **Change the clock:** open **Settings → Clock** for its position, size and 12/24-hour time. Turn on **Advanced settings** for colour, fade, weight and more. Turn on **Glass** there for the liquid glass clock.
 - **Make your own 3D wallpaper:** **Settings → Wallpaper → 3D Wallpaper Engine → Download**, then **Open**.
 
 ### Keyboard shortcuts

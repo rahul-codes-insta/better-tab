@@ -2,3 +2,5 @@
 # They stay in the repository for anyone working on the code.
 tests/ export-ignore
 .gitattributes export-ignore
+.github/ export-ignore
+.impeccable/ export-ignore

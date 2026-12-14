@@ -4,6 +4,7 @@ import * as store from './store.js';
 import { uiConfirm } from './ui-dialog.js';
 import { measure, play, reducedMotion } from './motion.js';
 import { fmtTime } from './timefmt.js';
+import { linkify } from './linkify.js';
 
 const KEY = 'notes';
 const STAR = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 3.8l2.5 5.1 5.6.8-4 3.9 1 5.6-5.1-2.7-5 2.7 1-5.6-4.1-3.9 5.6-.8z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
@@ -13,7 +14,8 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 export const NOTES_ICON = new URL('../assets/notes-icon.svg', import.meta.url).href;
 export const NOTES_LOGO = NOTES_ICON;
 
-let panel, data = { list: [], current: null }, loaded = false, saveT;
+let panel, data = { list: [], current: null }, loaded = false, saveT, query = '';
+const CHECK_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M8 12.3l2.8 2.8L16.3 9"/></g></svg>';
 
 async function load() {
   if (loaded) return;
@@ -33,10 +35,17 @@ export { titleOf, snippetOf, when };
 export async function listNotes() { await load(); return ordered(); }
 // Starred notes stay on top; otherwise the order notes were last edited.
 const ordered = () => [...data.list.filter((n) => n.star), ...data.list.filter((n) => !n.star)];
+// The notes the search leaves (all of them when nothing is typed); every word must match.
+const shown = () => {
+  const words = query.split(/\s+/).filter(Boolean);
+  return words.length ? ordered().filter((n) => { const t = (n.title + '\n' + n.body).toLowerCase(); return words.every((w) => t.includes(w)); }) : ordered();
+};
 
 const blank = (n) => !n.title.trim() && !n.body.trim();
-const titleOf = (n) => n.title.trim() || n.body.trim().split('\n')[0].slice(0, 60) || 'New note';
-const snippetOf = (n) => (n.title.trim() ? n.body : n.body.split('\n').slice(1).join(' ')).trim().replace(/\s+/g, ' ').slice(0, 80);
+// Checklist boxes read as ☐ / ☑ in the list, not as "- [ ]".
+const plain = (t) => t.replace(/^(\s*)- \[( |x|X)\] /gm, (_, sp, c) => sp + (c === ' ' ? '☐ ' : '☑ '));
+const titleOf = (n) => n.title.trim() || plain(n.body).trim().split('\n')[0].slice(0, 60) || 'New note';
+const snippetOf = (n) => plain(n.title.trim() ? n.body : n.body.split('\n').slice(1).join('\n')).trim().replace(/\s+/g, ' ').slice(0, 80);
 function when(at) {
   const d = new Date(at), now = new Date();
   if (d.toDateString() === now.toDateString()) return fmtTime(d);
@@ -57,9 +66,14 @@ function build() {
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
           </button>
         </div>
+        <div class="nt-search">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></g></svg>
+          <input type="search" placeholder="Search notes" aria-label="Search notes" spellcheck="false">
+        </div>
         <ul class="nt-list" role="listbox" aria-label="Your notes"></ul>
       </aside>
       <div class="nt-main">
+        <button type="button" class="nt-check-main" aria-label="Checklist item (Ctrl+Shift+L)" title="Checklist item (Ctrl+Shift+L)">${CHECK_ICON}</button>
         <button type="button" class="nt-star-main" aria-pressed="false" aria-label="Star this note" title="Star">${STAR}</button>
         <button type="button" class="nt-close sp-close" aria-label="Close notes">
           <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
@@ -83,15 +97,32 @@ function build() {
   $('.nt-star-main').addEventListener('click', () => { const n = cur(); if (n) toggleStar(n); });
   $('.nt-empty-new').addEventListener('click', () => create());
   panel.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      // Esc in a search with text clears it first; the next Esc closes Notes.
+      if (e.target === search && search.value) { search.value = ''; query = ''; drawList(); return; }
+      close();
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); search.focus(); search.select(); }
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'l') { e.preventDefault(); checkLine(); }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); create(); }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); const n = cur(); if (n) toggleStar(n); }
   });
-  const title = $('.nt-title'), body = $('.nt-body');
+  const title = $('.nt-title'), body = $('.nt-body'), search = $('.nt-search input');
+  search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); drawList(); });
+  // Enter in the search opens the first note found.
+  search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const n = shown()[0]; if (n) { select(n.id); body.focus(); } } });
+  $('.nt-check-main').addEventListener('click', checkLine);
+  function checkLine() { if (!cur()) return; body.focus(); drawLinks.toggleLine?.(); }
   title.addEventListener('input', () => edit({ title: title.value }));
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); body.focus(); } });
   body.addEventListener('input', () => edit({ body: body.value }));
+  drawLinks = linkify(body); // web addresses in the text are clickable where they sit
+  // Saves wait a moment while typing; closing the tab in that moment must not lose the edit.
+  addEventListener('pagehide', () => { if (saveT) persist(true); });
 }
+
+let drawLinks = () => {};
 
 const cur = () => data.list.find((n) => n.id === data.current);
 
@@ -163,7 +194,14 @@ async function removeNote(n) {
 
 function drawList() {
   const list = panel.querySelector('.nt-list');
-  const notes = ordered();
+  const notes = shown();
+  if (query && !notes.length) {
+    const li = document.createElement('li');
+    li.className = 'nt-none';
+    li.textContent = 'No notes match';
+    list.replaceChildren(li);
+    return;
+  }
   const hasStar = notes.some((n) => n.star), hasPlain = notes.some((n) => !n.star);
   const label = (t) => { const h = document.createElement('li'); h.className = 'nt-group'; h.setAttribute('role', 'presentation'); h.textContent = t; return h; };
   list.replaceChildren(...notes.flatMap((n, i) => {
@@ -215,6 +253,7 @@ function draw() {
   drawList();
   drawMeta();
   drawStarMain();
+  drawLinks();
   // the editor slides in fresh for each note
   const ed = panel.querySelector('.nt-editor');
   if (n && ed.dataset.id !== n.id && !reducedMotion()) ed.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
@@ -252,8 +291,20 @@ export function close() {
 // Another tab changed the notes: pick it up next time (or now, if open and not typing).
 store.onChange?.((changes) => {
   if (!changes[KEY] || !loaded) return;
-  const typing = panel && !panel.hidden && panel.contains(document.activeElement) && document.activeElement.matches('input, textarea');
-  if (typing) return;
-  data = changes[KEY].newValue || { list: [], current: null };
-  if (panel && !panel.hidden) draw();
+  const incoming = changes[KEY].newValue || { list: [], current: null };
+  // Our own save coming back: nothing new.
+  if (JSON.stringify(incoming.list) === JSON.stringify(data.list)) return;
+  const typing = panel && !panel.hidden && panel.contains(document.activeElement) && document.activeElement.matches('.nt-title, .nt-body');
+  const mine = cur();
+  // Take the other tab's notes, but keep the one being typed here if it's newer, so neither
+  // tab's edits are lost (before, typing here meant the other tab's changes were skipped).
+  let list = incoming.list || [];
+  if (mine) {
+    const theirs = list.find((n) => n.id === mine.id);
+    if (typing || saveT || !theirs || (theirs.at || 0) <= (mine.at || 0)) list = [mine, ...list.filter((n) => n.id !== mine.id)];
+  }
+  data = { ...incoming, list, current: data.current };
+  if (!panel || panel.hidden) return;
+  if (typing) { drawList(); return; } // don't move the caret under the person typing
+  draw();
 });

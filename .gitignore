@@ -2,3 +2,6 @@
 *.zip
 node_modules/
 .claude/settings.local.json
+
+# local design-check settings
+.impeccable/
