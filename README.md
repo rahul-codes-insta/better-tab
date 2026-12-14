@@ -49,7 +49,7 @@ A few ideas guide every decision:
 - A large clock that sits behind hills, trees and mountains, with a date above it
 - Four built-in wallpapers (Dusk, Glen, Mist and Mountains), each with its own clock position and fade
 - Clock colours picked from your wallpaper, plus Default, Dark and a colour picker of your own
-- Clock size, weight, fade and position, wallpaper blur, small clock in the top bar, 12/24-hour time
+- Clock size, weight, fade and position, wallpaper blur, small clock in the top bar, 12/24-hour time, optional seconds
 - Text turns dark automatically on light wallpapers so it stays readable
 - Night mode that dims everything for late evenings
 
