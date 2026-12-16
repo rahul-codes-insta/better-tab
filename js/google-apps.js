@@ -137,13 +137,14 @@ btn.innerHTML = `<svg viewBox='0 0 24 24' width='20' height='20' aria-hidden='tr
 
 const panel = el('nav', { id: 'gappsPanel', hidden: true });
 panel.setAttribute('aria-label', 'Google apps');
-render();
 
 document.querySelector('#widgetsBtn').before(btn);
 document.querySelector('.topbar').append(panel);
 
 let asked = false;
 function setOpen(open) {
+  // build the tiles on first open, so no icons are fetched until the menu is used
+  if (open && !panel.hasChildNodes()) render();
   panel.hidden = !open;
   if (open) panel.scrollTop = 0;
   else if (editing) { editing = false; render(); }
