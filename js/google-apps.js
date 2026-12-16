@@ -123,8 +123,16 @@ function group(title, apps, isFav) {
 
 function render() {
   const top = panel.scrollTop;
+  // rebuilding drops keyboard focus, so note which control had it
+  const active = panel.contains(document.activeElement) ? document.activeElement : null;
+  const name = active?.dataset.name;
+  const byKeyboard = active?.matches(':focus-visible');
   panel.replaceChildren(group('Your favourites', favs, true), group('', ALL.filter((a) => !favs.includes(a)), false));
   panel.scrollTop = top;
+  if (active) {
+    const same = [...panel.querySelectorAll('.gapp')].find((a) => a.dataset.name === name);
+    (same || panel.querySelector('.gapps-edit'))?.focus({ preventScroll: !byKeyboard });
+  }
 }
 
 document.head.append(el('link', { rel: 'stylesheet', href: 'google-apps.css' }));
