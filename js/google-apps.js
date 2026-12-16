@@ -1,0 +1,167 @@
+// Google apps launcher: the nine-dot button from Chrome's normal new tab page.
+import { loadGoogleAccounts } from './google-widget.js';
+
+// [name, link, icon], in the order of the Google apps menu. The first nine are the favourites.
+const FAVOURITES = [
+  ['Account', 'https://myaccount.google.com/', null],
+  ['Drive', 'https://drive.google.com/', 'https://www.gstatic.com/images/branding/productlogos/drive_2026/v1/web-96dp/logo_drive_2026_color_2x_web_96dp.png'],
+  ['Gmail', 'https://mail.google.com/', 'https://www.gstatic.com/images/branding/productlogos/gmail_2026/v1/web-96dp/logo_gmail_2026_color_2x_web_96dp.png'],
+  ['YouTube', 'https://www.youtube.com/', 'https://www.gstatic.com/images/branding/product/2x/youtube_48dp.png'],
+  ['Gemini', 'https://gemini.google.com/', 'https://www.gstatic.com/images/branding/productlogos/gemini_2026/v1/web-96dp/logo_gemini_2026_color_2x_web_96dp.png'],
+  ['Maps', 'https://maps.google.com/', 'https://www.gstatic.com/images/branding/productlogos/maps_2025/v1/web-96dp/logo_maps_2025_color_2x_web_96dp.png'],
+  ['Search', 'https://www.google.com/', 'https://www.gstatic.com/images/branding/product/2x/googleg_48dp.png'],
+  ['Calendar', 'https://calendar.google.com/', 'https://www.gstatic.com/images/branding/productlogos/calendar_2026/v1/web-96dp/logo_calendar_2026_color_2x_web_96dp.png'],
+  ['News', 'https://news.google.com/', 'https://www.gstatic.com/images/branding/product/2x/news_48dp.png'],
+];
+const MORE = [
+  ['Photos', 'https://photos.google.com/', 'https://www.gstatic.com/images/branding/productlogos/photos_2025/v1/web-96dp/logo_photos_2025_color_2x_web_96dp.png'],
+  ['Meet', 'https://meet.google.com/', 'https://www.gstatic.com/images/branding/productlogos/meet_2026/v1/web-96dp/logo_meet_2026_color_2x_web_96dp.png'],
+  ['Translate', 'https://translate.google.com/', 'https://www.gstatic.com/images/branding/productlogos/translate_2026/v1/web-96dp/logo_translate_2026_color_2x_web_96dp.png'],
+  ['Vids', 'https://docs.google.com/videos/', 'https://www.gstatic.com/images/branding/productlogos/vids_2026/v1/web-96dp/logo_vids_2026_color_2x_web_96dp.png'],
+  ['Sheets', 'https://docs.google.com/spreadsheets/', 'https://www.gstatic.com/images/branding/productlogos/sheets_2026/v1/web-96dp/logo_sheets_2026_color_2x_web_96dp.png'],
+  ['Docs', 'https://docs.google.com/document/', 'https://www.gstatic.com/images/branding/productlogos/docs_2026/v1/web-96dp/logo_docs_2026_color_2x_web_96dp.png'],
+  ['Slides', 'https://docs.google.com/presentation/', 'https://www.gstatic.com/images/branding/productlogos/slides_2026/v1/web-96dp/logo_slides_2026_color_2x_web_96dp.png'],
+  ['Google One', 'https://one.google.com/', 'https://www.google.com/s2/favicons?sz=128&domain_url=https://one.google.com/'],
+  ['Shopping', 'https://shopping.google.com/', 'https://www.gstatic.com/images/branding/product/2x/shopping_48dp.png'],
+  ['Store', 'https://store.google.com/', 'https://www.google.com/s2/favicons?sz=128&domain_url=https://store.google.com/'],
+  ['Play', 'https://play.google.com/', 'https://www.gstatic.com/images/branding/product/2x/play_prism_48dp.png'],
+  ['Finance', 'https://www.google.com/finance/', 'https://www.gstatic.com/images/branding/product/2x/finance_48dp.png'],
+  ['Keep', 'https://keep.google.com/', 'https://www.gstatic.com/images/branding/productlogos/keep_2026/v1/web-96dp/logo_keep_2026_color_2x_web_96dp.png'],
+  ['My Ad Center', 'https://myadcenter.google.com/', 'https://www.gstatic.com/images/branding/product/2x/my_ad_center_48dp.png'],
+  ['Classroom', 'https://classroom.google.com/', 'https://www.gstatic.com/classroom/logo_square_48.svg'],
+  ['Chat', 'https://chat.google.com/', 'https://www.gstatic.com/images/branding/productlogos/chat_2026/v1/web-96dp/logo_chat_2026_color_2x_web_96dp.png'],
+  ['Earth', 'https://earth.google.com/web/', 'https://www.gstatic.com/images/branding/product/2x/earth_48dp.png'],
+  ['Saved', 'https://www.google.com/interests/saved', 'https://www.google.com/s2/favicons?sz=128&domain_url=https://www.google.com/interests/saved'],
+  ['Arts and Culture', 'https://artsandculture.google.com/', 'https://www.google.com/s2/favicons?sz=128&domain_url=https://artsandculture.google.com/'],
+  ['Google Ads', 'https://ads.google.com/', 'https://www.gstatic.com/images/branding/product/2x/ads_48dp.png'],
+  ['Merchant Center', 'https://merchants.google.com/', 'https://www.gstatic.com/images/branding/product/2x/merchant_center_48dp.png'],
+  ['Contacts', 'https://contacts.google.com/', 'https://www.gstatic.com/images/branding/productlogos/contacts_2026/v1/web-96dp/logo_contacts_2026_color_2x_web_96dp.png'],
+  ['Travel', 'https://www.google.com/travel/', 'https://www.gstatic.com/images/branding/product/2x/travel_48dp.png'],
+  ['Forms', 'https://docs.google.com/forms/', 'https://www.gstatic.com/images/branding/productlogos/forms_2026/v1/web-96dp/logo_forms_2026_color_2x_web_96dp.png'],
+  ['Books', 'https://books.google.com/', 'https://www.gstatic.com/images/branding/product/2x/play_books_48dp.png'],
+  ['Chrome Web Store', 'https://chromewebstore.google.com/', 'https://www.gstatic.com/images/branding/product/2x/chrome_store_48dp.png'],
+  ['Password Manager', 'https://passwords.google.com/', 'https://www.gstatic.com/images/branding/product/2x/password_manager_48dp.png'],
+  ['Google Analytics', 'https://analytics.google.com/', 'https://www.gstatic.com/images/branding/product/2x/analytics_48dp.png'],
+  ['Blogger', 'https://www.blogger.com/', 'https://www.gstatic.com/images/branding/product/2x/blogger_48dp.png'],
+  ['YouTube Music', 'https://music.youtube.com/', 'https://www.gstatic.com/images/branding/product/2x/youtube_music_48dp.png'],
+  ['Wallet', 'https://wallet.google.com/', 'https://www.gstatic.com/images/branding/product/2x/wallet_48dp.png'],
+  ['Notebook', 'https://notebooklm.google.com/', 'https://www.gstatic.com/images/branding/product/2x/notebooklm_48dp.png'],
+  ['Tasks', 'https://tasks.google.com/', 'https://www.gstatic.com/images/branding/productlogos/tasks_2026/v1/web-96dp/logo_tasks_2026_color_2x_web_96dp.png'],
+  ['Flow', 'https://labs.google/fx/tools/flow', 'https://www.google.com/s2/favicons?sz=128&domain_url=https://labs.google/fx/tools/flow'],
+  ['Stitch', 'https://stitch.withgoogle.com/', 'https://www.google.com/s2/favicons?sz=128&domain_url=https://stitch.withgoogle.com/'],
+];
+
+const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+
+// Favourites can be edited like Chrome's menu: pencil, then click or drag. Saved in this browser.
+const ALL = [...FAVOURITES, ...MORE];
+const KEY = 'bettertab.gappsFavourites';
+
+function loadFavs() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    if (Array.isArray(saved)) return [...new Set(saved)].map((n) => ALL.find((a) => a[0] === n)).filter(Boolean);
+  } catch {}
+  return FAVOURITES.slice();
+}
+
+let favs = loadFavs();
+let editing = false;
+let dragged = null;
+let initial = 'G';
+
+function move(app, toFav, before) {
+  if (app === before) return;
+  const to = favs.indexOf(before);
+  favs = favs.filter((a) => a !== app);
+  if (toFav) favs.splice(to < 0 ? favs.length : to, 0, app);
+  try { localStorage.setItem(KEY, JSON.stringify(favs.map((a) => a[0]))); } catch {}
+  render();
+}
+
+function tile(app, isFav) {
+  const [name, href, src] = app;
+  const a = el('a', { className: 'gapp', href, draggable: editing });
+  a.dataset.name = name;
+  const pic = src ? el('img', { src, alt: '', draggable: false }) : el('span', { className: 'gapp-me', textContent: initial });
+  a.append(pic, el('span', { textContent: name }));
+  if (editing) {
+    a.prepend(el('b', { className: 'gapp-badge', textContent: isFav ? '-' : '+' }));
+    a.title = (isFav ? 'Remove from favourites: ' : 'Add to favourites: ') + name;
+    a.addEventListener('click', (e) => { e.preventDefault(); move(app, !isFav); });
+    a.addEventListener('dragstart', () => { dragged = app; });
+    a.addEventListener('dragend', () => { dragged = null; });
+  }
+  return a;
+}
+
+function group(title, apps, isFav) {
+  const box = el('div', { className: 'gapps-group' });
+  if (title) {
+    const head = el('div', { className: 'gapps-head' });
+    const edit = el('button', { className: 'gapps-edit', type: 'button', title: editing ? 'Done' : 'Edit favourites' });
+    edit.setAttribute('aria-label', edit.title);
+    if (editing) edit.textContent = 'Done';
+    else edit.innerHTML = `<svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'><path d='M3 17.2V21h3.8L17.8 9.9 14.1 6.1zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.7 3.7z'/></svg>`;
+    edit.addEventListener('click', () => { editing = !editing; render(); });
+    head.append(el('h2', { textContent: title }), edit);
+    box.append(head);
+  }
+  const grid = el('div', { className: 'gapps-grid' });
+  grid.append(...apps.map((app) => tile(app, isFav)));
+  box.append(grid);
+  box.addEventListener('dragover', (e) => { if (dragged) e.preventDefault(); });
+  box.addEventListener('drop', (e) => {
+    if (!dragged) return;
+    e.preventDefault();
+    const over = e.target.closest('.gapp');
+    move(dragged, isFav, over && ALL.find((a) => a[0] === over.dataset.name));
+    dragged = null;
+  });
+  return box;
+}
+
+function render() {
+  const top = panel.scrollTop;
+  panel.replaceChildren(group('Your favourites', favs, true), group('', ALL.filter((a) => !favs.includes(a)), false));
+  panel.scrollTop = top;
+}
+
+document.head.append(el('link', { rel: 'stylesheet', href: 'google-apps.css' }));
+
+const btn = el('button', { id: 'gappsBtn', className: 'round-btn', type: 'button', title: 'Google apps' });
+btn.setAttribute('aria-label', 'Google apps');
+btn.setAttribute('aria-expanded', 'false');
+btn.innerHTML = `<svg viewBox='0 0 24 24' width='20' height='20' aria-hidden='true' fill='currentColor'>${
+  [5, 12, 19].map((y) => [5, 12, 19].map((x) => `<circle cx='${x}' cy='${y}' r='2'/>`).join('')).join('')}</svg>`;
+
+const panel = el('nav', { id: 'gappsPanel', hidden: true });
+panel.setAttribute('aria-label', 'Google apps');
+render();
+
+document.querySelector('#widgetsBtn').before(btn);
+document.querySelector('.topbar').append(panel);
+
+let asked = false;
+function setOpen(open) {
+  panel.hidden = !open;
+  if (open) panel.scrollTop = 0;
+  else if (editing) { editing = false; render(); }
+  btn.setAttribute('aria-expanded', String(open));
+  btn.setAttribute('aria-pressed', String(open));
+  if (open && !asked) {
+    asked = true;
+    loadGoogleAccounts().then((list) => {
+      const me = panel.querySelector('.gapp-me');
+      if (list.length) { initial = list[0].email[0].toUpperCase(); if (me) me.textContent = initial; }
+    }).catch(() => { asked = false; });
+  }
+}
+
+btn.addEventListener('click', () => setOpen(panel.hidden));
+document.addEventListener('pointerdown', (e) => {
+  if (!panel.hidden && !panel.contains(e.target) && !btn.contains(e.target)) setOpen(false);
+}, true);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !panel.hidden) { setOpen(false); btn.focus(); }
+});
