@@ -174,3 +174,5 @@ document.addEventListener('pointerdown', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !panel.hidden) { setOpen(false); btn.focus(); }
 });
+// like Chrome's menu, close when the window or tab loses focus
+window.addEventListener('blur', () => { if (!panel.hidden) setOpen(false); });
