@@ -135,26 +135,50 @@ async function readBytes(dir, parts) {
   const fh = await (await subdir(dir, parts.slice(0, -1), false)).getFileHandle(parts.at(-1));
   return new Uint8Array(await (await fh.getFile()).arrayBuffer());
 }
+const TRANSIENT_LOCKS = new Set(['NoModificationAllowedError', 'InvalidStateError', 'NotReadableError']);
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Cloud-synced folders (OneDrive/Dropbox) and antivirus scanners briefly lock files after writes.
+async function retryOnLock(fn, tries = 3, delayMs = 120) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await fn(); }
+    catch (err) {
+      if (attempt >= tries || !TRANSIENT_LOCKS.has(err?.name)) throw err;
+      await wait(delayMs * attempt);
+    }
+  }
+}
+function sameBytes(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 async function removeFile(dir, parts) {
-  await (await subdir(dir, parts.slice(0, -1), false)).removeEntry(parts.at(-1));
+  const parent = await subdir(dir, parts.slice(0, -1), false);
+  await retryOnLock(() => parent.removeEntry(parts.at(-1)));
 }
 /** Replace one file only when close() finishes, so a failed write keeps the previous bytes. */
 async function writeBytes(dir, parts, bytes) {
   const existed = await hasFile(dir, parts);
   const parent = await subdir(dir, parts.slice(0, -1), true);
   const fh = await parent.getFileHandle(parts.at(-1), { create: true });
-  let w;
   try {
-    w = await fh.createWritable();
-    await w.write(bytes);
-    await w.close();
+    await retryOnLock(async () => {
+      let w;
+      try {
+        w = await fh.createWritable();
+        await w.write(bytes);
+        await w.close();
+      } catch (err) {
+        if (w) await w.abort?.().catch(() => {});
+        throw err;
+      }
+    });
   } catch (err) {
-    if (w) await w.abort?.().catch(() => {});
     // getFileHandle({ create: true }) already made an empty file. If this was new and the
     // writable never finished, remove it. If it cannot be removed, the caller must not claim
     // the folder was left unchanged.
     if (!existed) {
-      try { await parent.removeEntry(parts.at(-1)); }
+      try { await retryOnLock(() => parent.removeEntry(parts.at(-1))); }
       catch {
         const fail = new Error('The new file could not be removed.');
         fail.incomplete = true;
@@ -214,27 +238,36 @@ export async function commitFiles(dir, files, onProgress) {
   const had = [];
   const placed = [];
   try {
-    for (const parts of paths) {
+    // Only back up and replace files that actually changed: avoids touching large unchanged
+    // assets (such as the 14.8 MB wasm or wallpapers) on cloud-synced folders like OneDrive.
+    const toWrite = [];
+    for (const parts of order) {
+      const nextBytes = await readBytes(staging, parts);
       if (await hasFile(dir, parts)) {
-        await writeBytes(backup, parts, await readBytes(dir, parts));
+        const curBytes = await readBytes(dir, parts);
+        if (sameBytes(curBytes, nextBytes)) continue;
+        await writeBytes(backup, parts, curBytes);
         had.push(parts);
       }
+      toWrite.push([parts, nextBytes]);
     }
     let n = 0;
-    for (const parts of order) {
-      await writeBytes(dir, parts, await readBytes(staging, parts));
+    for (const [parts, nextBytes] of toWrite) {
+      await writeBytes(dir, parts, nextBytes);
       placed.push(parts);
-      onProgress?.(0.85 + (++n / order.length) * 0.15);
+      onProgress?.(0.85 + (++n / toWrite.length) * 0.15);
     }
+    if (!toWrite.length) onProgress?.(1);
   } catch (err) {
     let undone = !err?.incomplete;
-    try {
-      for (const parts of placed) {
+    // Try restoring every placed file even if one fails, so as little as possible is left changed.
+    for (const parts of [...placed].reverse()) {
+      try {
         if (had.some((p) => samePath(p, parts))) await writeBytes(dir, parts, await readBytes(backup, parts));
         else await removeFile(dir, parts);
+      } catch {
+        undone = false;
       }
-    } catch {
-      undone = false;
     }
     if (!undone) throw new Error('The update stopped halfway and could not be undone. Download BetterTab.zip and replace the folder by hand.');
     await discard(dir, STAGING);

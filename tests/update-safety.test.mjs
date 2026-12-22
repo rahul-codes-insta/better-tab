@@ -272,3 +272,69 @@ test('the update lock runs one install at a time', async () => {
   await withUpdateLock(async () => { ran = true; }, {});
   assert.equal(ran, true);
 });
+
+test('unchanged files are skipped during swap and not backed up or rewritten', async () => {
+  const { root, log } = makeFs();
+  await seed(root, 'manifest.json', manifest('1.0.0'));
+  await seed(root, 'vendor/big.wasm', 'same-content');
+  await seed(root, 'js/app.js', 'old');
+  const files = filesOf([
+    ['vendor/big.wasm', 'same-content'],
+    ['js/app.js', 'new'],
+    ['manifest.json', manifest('1.0.1')],
+  ]);
+  await commitFiles(root, files);
+  assert.equal(await textAt(root, 'manifest.json'), manifest('1.0.1'));
+  assert.equal(await textAt(root, 'js/app.js'), 'new');
+  assert.equal(await textAt(root, 'vendor/big.wasm'), 'same-content');
+  assert.equal(log.includes('vendor/big.wasm'), false);
+  assert.equal(log.includes('.bettertab-backup/vendor/big.wasm'), false);
+  assert.equal(log.includes('js/app.js'), true);
+  assert.equal(log.includes('.bettertab-backup/js/app.js'), true);
+  assert.equal(log.at(-1), 'manifest.json');
+});
+
+test('transient file-lock errors are retried during install', async () => {
+  const { root } = makeFs();
+  await seed(root, 'manifest.json', manifest('1.0.0'));
+  const app = await seed(root, 'js/app.js', 'old');
+  let locksLeft = 2;
+  const origWritable = app.createWritable.bind(app);
+  app.createWritable = async () => {
+    if (locksLeft > 0) { locksLeft -= 1; throw new DOMException('locked by sync', 'NoModificationAllowedError'); }
+    return origWritable();
+  };
+  const files = filesOf([
+    ['js/app.js', 'new'],
+    ['manifest.json', manifest('1.0.1')],
+  ]);
+  await commitFiles(root, files);
+  assert.equal(locksLeft, 0);
+  assert.equal(await textAt(root, 'js/app.js'), 'new');
+  assert.equal(await textAt(root, 'manifest.json'), manifest('1.0.1'));
+});
+
+test('rollback keeps restoring remaining files even if restoring one file fails', async () => {
+  const { root } = makeFs();
+  const liveManifest = await seed(root, 'manifest.json', manifest('1.0.0'));
+  liveManifest.failClose = true;
+  const a = await seed(root, 'js/a.js', 'old-a');
+  const b = await seed(root, 'js/b.js', 'old-b');
+  let bWrites = 0;
+  const origB = b.createWritable.bind(b);
+  b.createWritable = async () => {
+    bWrites += 1;
+    // First write places new js/b.js; second write (rollback) fails permanently.
+    if (bWrites >= 2) throw new Error('restore failed');
+    return origB();
+  };
+  const files = filesOf([
+    ['js/a.js', 'new-a'],
+    ['js/b.js', 'new-b'],
+    ['manifest.json', manifest('1.0.1')],
+  ]);
+  await assert.rejects(commitFiles(root, files), /could not be undone/);
+  // js/a.js must still have been rolled back even though js/b.js failed first in reverse order.
+  assert.equal(await textAt(root, 'js/a.js'), 'old-a');
+  assert.equal(await textAt(root, 'manifest.json'), manifest('1.0.0'));
+});
