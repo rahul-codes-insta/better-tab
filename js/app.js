@@ -543,7 +543,8 @@ function fitTopbar() {
     : [[], ['tb-compact'], ['tb-compact', 'tb-no-night'], ['tb-compact', 'tb-no-night', 'tb-no-widgets']];
   const fits = (lv) => {
     const left = lv.includes('tb-compact') ? smallNav : fullNav;
-    const nBtn = (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1) + ($('#tabsBtn')?.hidden === false ? 1 : 0) + 2; // + Add and Settings, always shown
+    const nBtn = (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1)
+      + ($('#tabsBtn')?.hidden === false && !lv.includes('tb-no-widgets') ? 1 : 0) + 3; // + Google apps, Add and Settings, always shown
     const right = nBtn ? nBtn * btn + (nBtn - 1) * btnGap : 0;
     if (!mini) return pad + left + room + right + pad <= W;
     const cw = lv.includes('tb-no-date') ? timeOnly : withDate;

@@ -38,6 +38,22 @@ export function cleanLater(v) {
 }
 
 /**
+ * The Google apps menu's favourites after an edit. names is the saved order, name is the app being
+ * moved, toFav adds it to (or keeps it in) the favourites, and before is the fav it was dropped on
+ * (or null to append). Dropping on a favourite puts it just before that tile, whichever way it
+ * moved: the target index is counted after the dragged app has been taken out.
+ */
+export function moveFavourite(favs, name, toFav, before) {
+  const out = favs.filter((n) => n !== name);
+  if (!toFav) return out;
+  const at = before == null ? -1 : favs.indexOf(before);
+  if (at < 0) return [...out, name];
+  const from = favs.indexOf(name);
+  out.splice(from >= 0 && from < at ? at - 1 : at, 0, name);
+  return out;
+}
+
+/**
  * The mode schedule: Work on weekdays (Mon–Fri) from scheduleStart to scheduleEnd (hours, 0–23,
  * end not included), Chill otherwise. Start after end means hours across midnight, like 22–6.
  */

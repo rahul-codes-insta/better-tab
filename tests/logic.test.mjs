@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const { normalizeUrl } = await import('../js/icons.js');
-const { checkBackup, cleanLater, modeForTime, isOtherScheme, inertHtml } = await import('../js/logic.js');
+const { checkBackup, cleanLater, moveFavourite, modeForTime, isOtherScheme, inertHtml } = await import('../js/logic.js');
 
 /* ---------- normalizeUrl ---------- */
 
@@ -151,4 +151,29 @@ test('inertHtml keeps only the head when asked', () => {
 
 test('inertHtml leaves words that only start with "on" alone', () => {
   assert.equal(inertHtml('<p class="one">online</p>'), '<p class="one">online</p>');
+});
+
+/* ---------- moveFavourite (Google apps menu editing) ---------- */
+
+test('moveFavourite moves a favourite down just before the tile it was dropped on', () => {
+  // Dragging B onto D must land before D, not after it.
+  assert.deepEqual(moveFavourite(['A', 'B', 'C', 'D'], 'B', true, 'D'), ['A', 'C', 'B', 'D']);
+  assert.deepEqual(moveFavourite(['A', 'B', 'C', 'D'], 'A', true, 'C'), ['B', 'A', 'C', 'D']);
+});
+
+test('moveFavourite moves a favourite up just before the tile it was dropped on', () => {
+  assert.deepEqual(moveFavourite(['A', 'B', 'C', 'D'], 'C', true, 'B'), ['A', 'C', 'B', 'D']);
+});
+
+test('moveFavourite appends when dropped on no tile, adds from More, and removes cleanly', () => {
+  assert.deepEqual(moveFavourite(['A', 'B', 'C'], 'A', true, null), ['B', 'C', 'A']);
+  assert.deepEqual(moveFavourite(['A', 'B', 'C'], 'B', true), ['A', 'C', 'B']);
+  assert.deepEqual(moveFavourite(['A', 'B'], 'X', true, 'B'), ['A', 'X', 'B']);
+  assert.deepEqual(moveFavourite(['A', 'B'], 'X', true, null), ['A', 'B', 'X']);
+  assert.deepEqual(moveFavourite(['A', 'B', 'C'], 'B', false), ['A', 'C']);
+  assert.deepEqual(moveFavourite(['A', 'B', 'C'], 'X', false), ['A', 'B', 'C']);
+});
+
+test('moveFavourite dropping a tile on itself changes nothing', () => {
+  assert.deepEqual(moveFavourite(['A', 'B', 'C'], 'B', true, 'B'), ['A', 'B', 'C']);
 });
