@@ -359,7 +359,7 @@ function freshState() {
 // Older versions had "Person 1 / Person 2" profiles: turn them into Chill / Work,
 // keeping every app (anything from extra profiles goes into Work).
 function migrate(st) {
-  if (st.v >= 2 && MODES.every((m) => st.profiles.some((p) => p.id === m.id))) return st;
+  if (st.v >= 2 && st.profiles?.length) return st;
   const old = st.profiles || [];
   const chillApps = old[0]?.apps || [];
   const workApps = old.slice(1).flatMap((p) => p.apps || []);
@@ -1010,8 +1010,14 @@ dock.addEventListener('contextmenu', (e) => {
   const idx = apps.indexOf(menuApp);
   menu.querySelector('[data-act="left"]').disabled = idx === 0;
   menu.querySelector('[data-act="right"]').disabled = idx === apps.length - 1;
-  const other = state.profiles.find((p) => p.id !== state.activeProfile);
-  menu.querySelector('[data-act="swap-mode"]').textContent = `Move to ${other.name}`;
+  $('#menuModes').replaceChildren(...state.profiles.filter((p) => p.id !== state.activeProfile).map((p) => {
+    const button = document.createElement('button');
+    button.setAttribute('role', 'menuitem');
+    button.dataset.act = 'swap-mode';
+    button.dataset.mode = p.id;
+    button.textContent = `Move to ${p.name}`;
+    return button;
+  }));
   menu.hidden = false;
   const { innerWidth: W, innerHeight: H } = window;
   const mw = menu.offsetWidth, mh = menu.offsetHeight;
@@ -1025,7 +1031,8 @@ document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.cont
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) closeMenu(); });
 window.addEventListener('blur', closeMenu);
 menu.addEventListener('click', async (e) => {
-  const act = e.target.closest('button')?.dataset.act;
+  const button = e.target.closest('button');
+  const act = button?.dataset.act;
   if (!act || !menuApp) return;
   closeMenu();
   const apps = profile().apps;
@@ -1050,7 +1057,8 @@ menu.addEventListener('click', async (e) => {
       break;
     }
     case 'swap-mode': {
-      const other = state.profiles.find((p) => p.id !== state.activeProfile);
+      const other = state.profiles.find((p) => p.id === button.dataset.mode && p.id !== state.activeProfile);
+      if (i < 0 || !other) break;
       apps.splice(i, 1);
       other.apps.push(menuApp);
       save(); renderDock();
@@ -2117,7 +2125,7 @@ async function exportBackup({ walls = false, btn = null } = {}) {
   const all = await store.getAll();
   if (walls) all.wallpapers = await wallpapersForBackup().catch(() => []);
   if (btn) btn.textContent = label;
-  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
+  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd|watch):/.test(k) || k === POP_KEY) delete all[k]; // sign-ins, caches and watch history stay on this computer
   // The Events widget's calendar link is a secret address (anyone with it can read the calendar):
   // it stays on this computer too. After a restore, the widget asks to connect again.
   for (const p of all.state?.profiles || []) {
@@ -2148,7 +2156,7 @@ async function importBackup(file) {
   let data, raw;
   try {
     raw = JSON.parse(await file.text());
-    data = checkBackup(raw);
+    data = checkBackup(raw, NOTES_URL);
   } catch {
     uiAlert({ title: 'Can’t import this file', message: 'That file isn’t a backup from this new tab page, or it’s damaged. Choose a file made with Export.' });
     return;
@@ -2197,7 +2205,7 @@ async function syncRestore() {
   if (!got) { uiAlert({ title: 'Nothing in Chrome sync yet', message: 'Use Save to sync on the computer whose setup you want first.' }); return; }
   if (!(await uiConfirm({ title: 'Restore from Chrome sync?', message: `Replaces this computer’s apps, modes and settings with the copy saved ${new Date(got.at).toLocaleString()}. Notes and wallpapers stay.`, confirmLabel: 'Restore' }))) return;
   let data;
-  try { data = checkBackup(got.data); } catch { uiAlert({ title: 'Can’t restore', message: 'The copy in Chrome sync is damaged. Save it again from the other computer.' }); return; }
+  try { data = checkBackup(got.data, NOTES_URL); } catch { uiAlert({ title: 'Can’t restore', message: 'The copy in Chrome sync is damaged. Save it again from the other computer.' }); return; }
   await store.set(data);
   location.reload();
 }
@@ -2263,9 +2271,13 @@ function renderModeList() {
     input.addEventListener('change', () => { p.name = input.value.trim() || 'Mode'; save(); renderProfiles(); settingsUI.refresh(); });
     const del = document.createElement('button');
     del.type = 'button'; del.className = 'btn sm danger-ghost'; del.textContent = 'Delete';
+    del.disabled = state.profiles.length === 1;
     del.addEventListener('click', async () => {
       if (!(await uiConfirm({ title: `Delete “${p.name}”?`, message: `${p.apps.length ? `Its ${p.apps.length} app${p.apps.length === 1 ? '' : 's'} and widgets are` : 'Its widgets are'} deleted too. Your other modes aren’t affected.`, confirmLabel: 'Delete mode', danger: true }))) return;
-      if (state.activeProfile === p.id) await switchMode('chill');
+      const fallback = state.profiles.find((x) => x !== p);
+      if (!fallback) return;
+      if (state.activeProfile === p.id) await switchMode(fallback.id);
+      if (state.activeProfile === p.id) return;
       state.profiles = state.profiles.filter((x) => x !== p);
       delete state.modeSettings?.[p.id];
       await store.remove(p.apps.map((a) => 'icon:' + a.id));

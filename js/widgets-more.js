@@ -1,7 +1,7 @@
 // Pomodoro, quick capture, calendar, calendar agenda, and the day weather card.
 import { uiConfirm } from './ui-dialog.js';
 import { nextFrame } from './motion.js';
-import { inertHtml } from './logic.js';
+import { inertHtml, isSafeUrl } from './logic.js';
 import { linkify } from './linkify.js';
 import * as store from './store.js';
 import { openNotes, listNotes, titleOf, snippetOf, when, NOTES_LOGO } from './notes.js';
@@ -110,7 +110,8 @@ function parseIcs(text) {
     if (!s) return null;
     const org = read('ORGANIZER');
     const who = (org?.meta.match(/CN="?([^";:]+)/) || [])[1] || '';
-    return { title: title.value, loc: read('LOCATION')?.value || '', who, url: read('URL')?.value || '', start: s.date, end: e?.date || null, allDay: s.allDay };
+    const url = read('URL')?.value;
+    return { title: title.value, loc: read('LOCATION')?.value || '', who, url: isSafeUrl(url) ? url : '', start: s.date, end: e?.date || null, allDay: s.allDay };
   }).filter(Boolean);
 }
 const icsCache = new Map();

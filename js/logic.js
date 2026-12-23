@@ -19,6 +19,18 @@ export function isOtherScheme(input) {
 }
 
 /**
+ * True only for absolute http:// and https:// links. External links (RSS items, calendar entries,
+ * restored backups) can carry javascript:, data: or file: addresses; those are refused.
+ */
+export function isSafeUrl(url) {
+  if (typeof url !== 'string') return false;
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'https:' || protocol === 'http:';
+  } catch { return false; }
+}
+
+/**
  * Fetched HTML, ready for DOMParser: inline handlers (onload="…", onerror=…) removed. They never run
  * in a parsed document, but Chrome still reports each one as a CSP violation on chrome://extensions.
  * With headOnly, just the <head> (names, icons and meta tags live there).
@@ -70,8 +82,9 @@ export function modeForTime(settings, now = new Date()) {
  * (update records, sign-ins, caches) is ignored: those belong to this computer only, and a file
  * from someone else must never be able to set them (e.g. where Update now downloads from).
  * Throws when the file isn't a usable backup, so a broken file can't leave the new tab blank.
+ * Apps with unsafe links are dropped; built-in Notes links are pointed at this browser's page.
  */
-export function checkBackup(data) {
+export function checkBackup(data, notesUrl = '') {
   const obj = (v) => v && typeof v === 'object' && !Array.isArray(v);
   if (!obj(data) || !obj(data.state)) throw new Error('not a backup');
   const st = data.state;
@@ -80,7 +93,8 @@ export function checkBackup(data) {
     if (!obj(p) || typeof p.id !== 'string' || !p.id || p.id.length > 60) throw new Error('bad mode');
     if (p.apps != null && !Array.isArray(p.apps)) throw new Error('bad apps');
     if (p.widgets != null && !Array.isArray(p.widgets)) throw new Error('bad widgets');
-    p.apps = (p.apps || []).filter((a) => obj(a) && typeof a.id === 'string' && typeof a.url === 'string');
+    p.apps = (p.apps || []).filter((a) => obj(a) && typeof a.id === 'string' && (a.builtin === 'notes' || isSafeUrl(a.url)));
+    for (const a of p.apps) if (a.builtin === 'notes') a.url = typeof notesUrl === 'string' ? notesUrl : '';
     p.widgets = (p.widgets || []).filter((w) => obj(w) && typeof w.id === 'string' && typeof w.type === 'string');
     if (typeof p.name !== 'string') p.name = p.id;
   }
