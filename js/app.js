@@ -38,7 +38,9 @@ const DEFAULT_SETTINGS = {
   barScale: 100,       // % size of the app bar and its icons
   showAdvanced: false,
   widgetsShown: true,      // top-right button shows / hides widgets
-  googleApps: true,        // top-right button opens the Google apps menu
+  googleApps: true,        // top bar: show the Google apps button
+  widgetsButton: true,     // top bar: show the show / hide widgets button
+  nightButton: true,       // top bar: show the night mode button
   searchOn: true,          // search bar above the bar / Keep watching
   searchEngine: 'google',  // last service used in the search bar
   watchOn: true,           // Keep watching row; off gives widgets more room
@@ -68,6 +70,15 @@ const WATCH_SERVICES = [
   { id: 'hotstar', name: 'JioHotstar', setting: 'watchHotstar', color: '#1f6fe5', match: /hotstar\.com/i },
 ];
 const watchKey = (id) => 'watch:' + id;
+
+// The buttons at the top right, each with a switch in Settings → Top bar. To add one: the button
+// in newtab.html (.top-actions), an entry here, its `top-<id>` / `tb-no-<id>` rules in styles.css,
+// and its place in fitTopbar's list of what goes first in narrow windows.
+const TOP_BUTTONS = [
+  { id: 'gapps', setting: 'googleApps', name: 'Google apps', hint: 'Opens Drive, Gmail and more' },
+  { id: 'widgets', setting: 'widgetsButton', name: 'Widgets', hint: 'Shows or hides all your widgets' },
+  { id: 'night', setting: 'nightButton', name: 'Night mode', hint: 'Dims the wallpaper' },
+];
 
 
 // The clock belongs to the wallpaper on each mode. profile.wallClocks[wallpaperId] keeps
@@ -217,7 +228,7 @@ function applyTypeStyle() {
   setClock24(st.clock24); // widgets, weather and Notes follow the clock's 12/24-hour choice
   root.setProperty('--bar-scale', st.barScale / 100);
   document.body.classList.toggle('clock-mini', !!st.clockMini);
-  document.body.classList.toggle('gapps-on', st.googleApps !== false);
+  for (const b of TOP_BUTTONS) document.body.classList.toggle(`top-${b.id}`, st[b.setting] !== false);
   applyClockColor();
   if (typeof updateArrows === 'function') requestAnimationFrame(updateArrows);
   if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
@@ -437,10 +448,10 @@ function fitTopbar() {
       ['tb-compact', 'tb-no-date', 'tb-no-gapps', 'tb-no-night', 'tb-no-widgets', 'tb-clock-right']]
     : [[], ['tb-compact'], ['tb-compact', 'tb-no-gapps'], ['tb-compact', 'tb-no-gapps', 'tb-no-night'],
       ['tb-compact', 'tb-no-gapps', 'tb-no-night', 'tb-no-widgets']];
-  const gapps = state.settings.googleApps !== false;
+  const shown = TOP_BUTTONS.filter((b) => state.settings[b.setting] !== false);
   const fits = (lv) => {
     const left = lv.includes('tb-compact') ? smallNav : fullNav;
-    const nBtn = (gapps && !lv.includes('tb-no-gapps') ? 1 : 0) + (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1);
+    const nBtn = shown.filter((b) => !lv.includes(`tb-no-${b.id}`)).length;
     const right = nBtn ? nBtn * btn + (nBtn - 1) * btnGap : 0;
     if (!mini) return pad + left + room + right + pad <= W;
     const cw = lv.includes('tb-no-date') ? timeOnly : withDate;
@@ -1443,6 +1454,7 @@ const ICON = {
   wallpaper: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18l6-8 4 5 2.5-3L21 18z"/><circle cx="16.5" cy="7" r="1.6"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l4.5 4.5"/></svg>',
+  topbar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18"/><path d="M14 7h.01M17.5 7h.01" stroke-width="2.4" stroke-linecap="round"/></svg>',
   bar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="14" width="18" height="6" rx="2.5"/><rect x="5" y="4" width="5" height="5" rx="1.5"/><rect x="14" y="4" width="5" height="5" rx="1.5"/></svg>',
   watch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M10 9l4 2-4 2z" fill="currentColor"/><path d="M8 20h8" stroke-linecap="round"/></svg>',
   weather: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8.5" cy="8" r="3"/><path d="M8.5 2.5v1M3 8h1M4.6 4.1l.7.7"/><path d="M8 19h9.5a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.6 1.2A2.9 2.9 0 0 0 8 19z"/></svg>',
@@ -1571,6 +1583,24 @@ const SETTINGS = [
     ],
   },
   {
+    id: 'topbar',
+    title: 'Top bar',
+    icon: ICON.topbar,
+    summary: () => TOP_BUTTONS.filter((b) => state.settings[b.setting] !== false).map((b) => b.name).join(', ') || 'No buttons',
+    items: [
+      ...TOP_BUTTONS.map((b) => ({ type: 'toggle', key: b.setting, label: `${b.name} button`, hint: b.hint, onChange: () => { applyTypeStyle(); settingsUI.refresh(); } })),
+      // With its button hidden, what the button does is still reachable here.
+      {
+        type: 'toggle', key: 'widgetsShown', label: 'Show widgets', hint: 'Its button is hidden, so it’s here instead',
+        when: () => state.settings.widgetsButton === false, onChange: () => applyWidgetsShown(),
+      },
+      {
+        type: 'toggle', key: 'night', label: 'Night mode', hint: 'Its button is hidden, so it’s here instead',
+        when: () => state.settings.nightButton === false, onChange: () => applyNight(),
+      },
+    ],
+  },
+  {
     id: 'appbar',
     title: 'App bar',
     icon: ICON.bar,
@@ -1583,10 +1613,6 @@ const SETTINGS = [
         onChange: () => renderDock(),
       },
       { type: 'slider', key: 'barScale', label: 'Bar size', min: 70, max: 150, step: 1, format: pct, onChange: () => applyTypeStyle() },
-      {
-        type: 'toggle', key: 'googleApps', label: 'Google apps button',
-        hint: 'Opens Drive, Gmail and more, from the top right corner', onChange: () => applyTypeStyle(),
-      },
       { type: 'slider', key: 'barCount', label: 'Icons shown', min: 3, max: 16, step: 1, advanced: true, onChange: () => renderDock() },
       {
         type: 'toggle', key: 'appsNewTab', label: 'Open apps in a new tab', advanced: true,
@@ -2761,17 +2787,18 @@ const widgets = createWidgetLayer({
     listOf: (id) => { const p = state.profiles.find((x) => x.id === id); return p ? (p.widgets = p.widgets || []) : null; },
   },
   // Imaginary rounded rectangle: under the mode switcher, above the Keep watching cards and bar.
-  // Left and right edges line up with the mode switcher and the night button.
+  // Left and right edges line up with the mode switcher and the top-right buttons (or where they
+  // would be: hiding them must not move the widgets).
   // { noWatch: true } measures as if Keep watching were off (hidden for a moment in the same
   // frame, so nothing flashes): the widget limit never counts its space.
   getBounds: ({ noWatch = false } = {}) => {
-    const topEl = $('#profiles').hidden ? $('#nightBtn') : $('#profiles');
-    const right = $('#nightBtn').getBoundingClientRect().right || innerWidth - 16;
+    const bar = $('.topbar').getBoundingClientRect(); // 22px above and below its buttons, 26px at the sides
+    const right = bar.right - 26;
     const left = $('#profiles').hidden ? innerWidth - right : $('#profiles').getBoundingClientRect().left;
     return {
       left,
       right,
-      top: topEl.getBoundingClientRect().bottom + 14,
+      top: ($('#profiles').hidden ? bar.bottom - 22 : $('#profiles').getBoundingClientRect().bottom) + 14,
       bottom: (noWatch ? dockTopWithoutWatch() : dockStack.getBoundingClientRect().top) - 14,
     };
   },

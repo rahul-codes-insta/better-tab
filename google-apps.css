@@ -1,7 +1,5 @@
-#gappsBtn { margin-left: auto; }
 #gappsBtn { color: #fff; }
 #gappsBtn[aria-pressed="true"] { background: rgba(255, 255, 255, .28); } /* open: the G stays white */
-body.gapps-on:not(.tb-no-gapps) #gappsBtn ~ #widgetsBtn { margin-left: 10px; }
 
 #gappsPanel {
   position: absolute; top: 76px; right: 26px; width: 324px;

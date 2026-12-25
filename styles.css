@@ -952,8 +952,8 @@ dialog.settings .wall-for { margin: 2px 0 8px; }
 }
 .sp-mode[hidden] { display: none; }
 .profiles[hidden] { display: none; }
-#widgetsBtn { margin-left: auto; } /* stays top-right even when the mode switcher is hidden */
-#nightBtn { margin-left: 10px; }
+.topbar { min-height: 88px; } /* same height even with every button and the mode switcher hidden */
+.top-actions { display: flex; gap: 10px; margin-left: auto; } /* stays top-right even when the mode switcher is hidden */
 
 /* =====================================================================
    Widgets — same glass as the app bar, a shade darker
@@ -2081,8 +2081,9 @@ body.tb-compact .profiles:not(.open) button span { display: none; }
 body.tb-compact .profiles:not(.open) button { padding-left: 11px; padding-right: 11px; }
 body.tb-compact .profiles.open { z-index: 8; background: rgba(8, 12, 14, .62); animation: tb-open .35s cubic-bezier(.3, 1.3, .45, 1) both; transform-origin: left center; }
 @keyframes tb-open { from { opacity: .6; transform: scale(.92); } }
-body:not(.gapps-on) :is(#gappsBtn, #gappsPanel), body.tb-no-gapps :is(#gappsBtn, #gappsPanel) { display: none; }
-body.tb-no-night #nightBtn, body.tb-no-widgets #widgetsBtn { display: none; }
+body.tb-no-gapps :is(#gappsBtn, #gappsPanel), body.tb-no-night #nightBtn, body.tb-no-widgets #widgetsBtn { display: none; }
+/* turned off in Settings → Top bar (also until the settings are read, so a hidden button never flashes) */
+body:not(.top-gapps) :is(#gappsBtn, #gappsPanel), body:not(.top-night) #nightBtn, body:not(.top-widgets) #widgetsBtn { display: none; }
 body.clock-mini.tb-no-date .date { display: none; }
 body.clock-mini.tb-clock-right .time { justify-content: flex-end; padding-right: 26px; }
 
