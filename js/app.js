@@ -850,6 +850,20 @@ dock.addEventListener('dragend', () => {
 
 const menu = $('#menu');
 let menuApp = null;
+const otherModes = () => (modesOn() ? state.profiles.filter((p) => p.id !== state.activeProfile).map((p) => ({ id: p.id, name: p.name })) : []);
+function menuItem(act, text, mode) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.setAttribute('role', 'menuitem');
+  b.dataset.act = act; b.textContent = text;
+  if (mode) b.dataset.mode = mode;
+  return b;
+}
+// Fill the menu's "Move to" spot. `only` hides everything else, so the list of modes takes the menu's place.
+function showMenuModes(items, only = false) {
+  const box = $('#menuModes');
+  box.replaceChildren(...items);
+  for (const el of menu.children) if (el !== box) el.hidden = only;
+}
 dock.addEventListener('contextmenu', (e) => {
   const t = e.target.closest('.tile[data-id]');
   if (!t) return;
@@ -859,14 +873,9 @@ dock.addEventListener('contextmenu', (e) => {
   const idx = apps.indexOf(menuApp);
   menu.querySelector('[data-act="left"]').disabled = idx === 0;
   menu.querySelector('[data-act="right"]').disabled = idx === apps.length - 1;
-  $('#menuModes').replaceChildren(...state.profiles.filter((p) => p.id !== state.activeProfile).map((p) => {
-    const button = document.createElement('button');
-    button.setAttribute('role', 'menuitem');
-    button.dataset.act = 'swap-mode';
-    button.dataset.mode = p.id;
-    button.textContent = `Move to ${p.name}`;
-    return button;
-  }));
+  // Other modes: "Move to Work" when there's one, "Move to…" (then pick) when there are several.
+  const others = otherModes();
+  showMenuModes(others.length > 1 ? [menuItem('move-to', 'Move to…')] : others.map((m) => menuItem('swap-mode', `Move to ${m.name}`, m.id)));
   menu.hidden = false;
   const { innerWidth: W, innerHeight: H } = window;
   const mw = menu.offsetWidth, mh = menu.offsetHeight;
@@ -883,6 +892,17 @@ menu.addEventListener('click', async (e) => {
   const button = e.target.closest('button');
   const act = button?.dataset.act;
   if (!act || !menuApp) return;
+  if (act === 'move-to') {
+    // Swap the menu for the list of modes, in place. This menu sits above the pointer, so its bottom edge stays put.
+    const bottom = menu.getBoundingClientRect().bottom;
+    const title = document.createElement('div');
+    title.className = 'ctx-title'; title.textContent = 'Move to';
+    showMenuModes([title, ...otherModes().map((m) => menuItem('swap-mode', m.name, m.id))], true);
+    const mh = menu.offsetHeight;
+    menu.style.top = Math.max(8, Math.min(bottom - mh, window.innerHeight - mh - 8)) + 'px';
+    menu.querySelector('[data-act="swap-mode"]')?.focus();
+    return;
+  }
   closeMenu();
   const apps = profile().apps;
   const i = apps.indexOf(menuApp);
@@ -2725,7 +2745,7 @@ const widgets = createWidgetLayer({
   apps: { all: () => profile().apps, onBar: barApps, icon: iconSrc, changed: () => renderDock() },
   // The other modes, for a widget's right-click "Move to …".
   modes: {
-    others: () => (modesOn() ? state.profiles.filter((p) => p.id !== state.activeProfile).map((p) => ({ id: p.id, name: p.name })) : []),
+    others: otherModes,
     listOf: (id) => { const p = state.profiles.find((x) => x.id === id); return p ? (p.widgets = p.widgets || []) : null; },
   },
   // Imaginary rounded rectangle: under the mode switcher, above the Keep watching cards and bar.
