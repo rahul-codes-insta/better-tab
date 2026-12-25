@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { isSafeUrl } from '../js/icons.js';
+import { LATER_KEY, cleanLater } from '../js/later.js';
 
 const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 
@@ -35,6 +36,6 @@ test('import rewrites the built-in Notes link for the current browser', () => {
     { id: 'site', url: 'https://example.com/' },
     { id: 'invalid', url: 'file:///local' },
   ] }] } };
-  const checked = runInNewContext(fn + 'checkBackup(data);', { data, NOTES_URL, isSafeUrl });
+  const checked = runInNewContext(fn + 'checkBackup(data);', { data, NOTES_URL, isSafeUrl, LATER_KEY, cleanLater });
   assert.deepEqual(Array.from(checked.state.profiles[0].apps, (app) => app.url), [NOTES_URL, 'https://example.com/']);
 });

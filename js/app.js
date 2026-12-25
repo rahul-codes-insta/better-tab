@@ -15,6 +15,8 @@ import { setClock24 } from './timefmt.js';
 import { loadGoogleAccounts } from './google-widget.js';
 import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
 import { canUpdateInPlace, installUpdate, forgetFolder, folderName, JUST_UPDATED } from './updater.js';
+import { TABS_NAME, initTabsPanel, setPanel } from './tabs-panel.js';
+import { LATER_KEY, cleanLater } from './later.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
 
 // Built-in Notes app: a tile like any other, opening the notes overlay (newtab.html#notes).
@@ -38,9 +40,12 @@ const DEFAULT_SETTINGS = {
   barScale: 100,       // % size of the app bar and its icons
   showAdvanced: false,
   widgetsShown: true,      // top-right button shows / hides widgets
+  tabsButton: true,        // top bar: show the Tabs & saved button
   googleApps: true,        // top bar: show the Google apps button
   widgetsButton: true,     // top bar: show the show / hide widgets button
   nightButton: true,       // top bar: show the night mode button
+  minimalUI: false,        // hide the top bar, Settings and + until the mouse is over them
+  laterMenu: true,         // "Save for later" in the right-click menu on websites (background.js)
   searchOn: true,          // search bar above the bar / Keep watching
   searchEngine: 'google',  // last service used in the search bar
   watchOn: true,           // Keep watching row; off gives widgets more room
@@ -75,6 +80,7 @@ const watchKey = (id) => 'watch:' + id;
 // in newtab.html (.top-actions), an entry here, its `top-<id>` / `tb-no-<id>` rules in styles.css,
 // and its place in fitTopbar's list of what goes first in narrow windows.
 const TOP_BUTTONS = [
+  { id: 'tabs', setting: 'tabsButton', name: TABS_NAME, hint: 'Pages saved for later, open tabs and recently closed tabs' },
   { id: 'gapps', setting: 'googleApps', name: 'Google apps', hint: 'Opens Drive, Gmail and more' },
   { id: 'widgets', setting: 'widgetsButton', name: 'Widgets', hint: 'Shows or hides all your widgets' },
   { id: 'night', setting: 'nightButton', name: 'Night mode', hint: 'Dims the wallpaper' },
@@ -117,7 +123,7 @@ function loadClock(st = state) {
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
+const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck', 'minimalUI', 'laterMenu'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -229,6 +235,7 @@ function applyTypeStyle() {
   root.setProperty('--bar-scale', st.barScale / 100);
   document.body.classList.toggle('clock-mini', !!st.clockMini);
   for (const b of TOP_BUTTONS) document.body.classList.toggle(`top-${b.id}`, st[b.setting] !== false);
+  document.body.classList.toggle('minimal', !!st.minimalUI);
   applyClockColor();
   if (typeof updateArrows === 'function') requestAnimationFrame(updateArrows);
   if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
@@ -419,10 +426,10 @@ function renderProfiles() {
 // The top bar keeps its height at any size, giving things up as the window narrows:
 // 1. the mode switch shrinks to one round button (tap to open it),
 // 2. the small clock drops the date,
-// 3. the Google apps button goes, then 4. the night button, then 5. the widgets button, and the
-// small clock moves to the right end.
+// 3. the top-right buttons go one by one: Tabs & saved, Google apps, night, then widgets, and with
+// the last one the small clock moves to the right end.
 // The small clock stays centred until then.
-const TB_CLASSES = ['tb-compact', 'tb-no-date', 'tb-no-gapps', 'tb-no-night', 'tb-no-widgets', 'tb-clock-right'];
+const TB_CLASSES = ['tb-compact', 'tb-no-date', 'tb-no-tabs', 'tb-no-gapps', 'tb-no-night', 'tb-no-widgets', 'tb-clock-right'];
 function fitTopbar() {
   const body = document.body, nav = $('#profiles'), time = $('.time');
   if (!state || !time) return;
@@ -442,12 +449,10 @@ function fitTopbar() {
   };
   const withDate = mini ? span([...time.children]) : 0;
   const timeOnly = mini ? span([clockEl]) : 0;
-  const levels = mini
-    ? [[], ['tb-compact'], ['tb-compact', 'tb-no-date'], ['tb-compact', 'tb-no-date', 'tb-no-gapps'],
-      ['tb-compact', 'tb-no-date', 'tb-no-gapps', 'tb-no-night'],
-      ['tb-compact', 'tb-no-date', 'tb-no-gapps', 'tb-no-night', 'tb-no-widgets', 'tb-clock-right']]
-    : [[], ['tb-compact'], ['tb-compact', 'tb-no-gapps'], ['tb-compact', 'tb-no-gapps', 'tb-no-night'],
-      ['tb-compact', 'tb-no-gapps', 'tb-no-night', 'tb-no-widgets']];
+  // each step gives up one more thing than the one before
+  const steps = ['tb-compact', ...(mini ? ['tb-no-date'] : []), 'tb-no-tabs', 'tb-no-gapps', 'tb-no-night', 'tb-no-widgets'];
+  const levels = [[], ...steps.map((_, i) => steps.slice(0, i + 1))];
+  if (mini) levels[levels.length - 1].push('tb-clock-right');
   const shown = TOP_BUTTONS.filter((b) => state.settings[b.setting] !== false);
   const fits = (lv) => {
     const left = lv.includes('tb-compact') ? smallNav : fullNav;
@@ -778,7 +783,7 @@ dock.addEventListener('pointerout', (e) => { if (!e.relatedTarget || !dock.conta
 dock.addEventListener('focusin', (e) => {
   const t = e.target.closest('.tile');
   if (!t) return;
-  if (barTile(t)) showTip(t); else hideTip();
+  if (barTile(t) && t.matches(':focus-visible')) showTip(t); else hideTip(); // not when closing Settings by mouse hands focus back
   t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 });
 dock.addEventListener('focusout', hideTip);
@@ -1586,7 +1591,7 @@ const SETTINGS = [
     id: 'topbar',
     title: 'Top bar',
     icon: ICON.topbar,
-    summary: () => TOP_BUTTONS.filter((b) => state.settings[b.setting] !== false).map((b) => b.name).join(', ') || 'No buttons',
+    summary: () => TOP_BUTTONS.filter((b) => state.settings[b.setting] !== false).map((b) => b.name).concat(state.settings.minimalUI ? 'Minimal look' : []).join(', ') || 'No buttons',
     items: [
       ...TOP_BUTTONS.map((b) => ({ type: 'toggle', key: b.setting, label: `${b.name} button`, hint: b.hint, onChange: () => { applyTypeStyle(); settingsUI.refresh(); } })),
       // With its button hidden, what the button does is still reachable here.
@@ -1597,6 +1602,20 @@ const SETTINGS = [
       {
         type: 'toggle', key: 'night', label: 'Night mode', hint: 'Its button is hidden, so it’s here instead',
         when: () => state.settings.nightButton === false, onChange: () => applyNight(),
+      },
+      {
+        type: 'buttons', label: TABS_NAME, hint: 'Its button is hidden, so it’s here instead',
+        when: () => state.settings.tabsButton === false,
+        buttons: [{ label: 'Open', onClick: () => { closeSettings(); setPanel(true); } }],
+      },
+      {
+        type: 'toggle', key: 'minimalUI', label: 'Minimal look',
+        hint: 'Hides the mode switch, top-right buttons, Settings and +. Point at them to show them; they hide again 2.5 seconds after the mouse leaves',
+        onChange: () => { applyTypeStyle(); settingsUI.refresh(); },
+      },
+      {
+        type: 'toggle', key: 'laterMenu', label: 'Save for later in the right-click menu',
+        hint: `Right-click a page or link on any website to save it. Saved pages are in ${TABS_NAME}`,
       },
     ],
   },
@@ -1844,7 +1863,7 @@ async function exportBackup() {
 async function resetEverything() {
   if (!(await uiConfirm({
     title: 'Reset everything?',
-    message: 'BetterTab goes back to brand new. Apps, modes, widgets, notes, wallpapers and settings are removed. This can’t be undone.',
+    message: 'BetterTab goes back to brand new. Apps, modes, widgets, notes, saved pages, wallpapers and settings are removed. This can’t be undone.',
     confirmLabel: 'Reset everything',
     danger: true,
   }))) return;
@@ -1856,8 +1875,8 @@ async function resetEverything() {
   location.reload();
 }
 /**
- * What a backup may restore, checked before anything is saved. Only four things come in: the
- * main state (apps, modes, widgets, settings), notes, Google apps favourites, and app icons. Everything else in the file
+ * What a backup may restore, checked before anything is saved. Only five things come in: the
+ * main state (apps, modes, widgets, settings), notes, Google apps favourites, pages saved for later, and app icons. Everything else in the file
  * (update records, sign-ins, caches) is ignored: those belong to this computer only, and a file
  * from someone else must never be able to set them (e.g. where Update now downloads from).
  * Throws when the file isn't a usable backup, so a broken file can't leave the new tab blank.
@@ -1885,6 +1904,7 @@ function checkBackup(data) {
   }
   const favs = data['gapps:favs'];
   if (Array.isArray(favs)) out['gapps:favs'] = favs.filter((n) => typeof n === 'string').slice(0, 100);
+  if (Array.isArray(data[LATER_KEY])) out[LATER_KEY] = cleanLater(data[LATER_KEY]);
   for (const [k, v] of Object.entries(data)) {
     if (/^icon:[\w-]{1,60}$/.test(k) && typeof v === 'string' && v.startsWith('data:image/') && v.length < 3e6) out[k] = v;
   }
@@ -2925,6 +2945,7 @@ async function boot() {
   await loadIcons(state.profiles.flatMap((p) => p.apps));
   document.body.dataset.mode = state.activeProfile;
   applyTypeStyle();
+  initTabsPanel({ newTab: () => !!state.settings.appsNewTab });
   initSettings();
   applyWallpaper();
   applyNight();
@@ -2943,7 +2964,7 @@ async function boot() {
   setTimeout(() => showUpdate(), 1500); // after the page has settled
   setTimeout(() => sayUpdated(), 900);
 
-  setTimeout(() => { booted = true; }, 600);
+  setTimeout(() => { booted = true; document.body.classList.add('settled'); }, 600);
   // Notes opens from its tile, search or a folder via #notes.
   const notesFromHash = () => {
     if (location.hash !== '#notes') return;

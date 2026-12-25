@@ -1,5 +1,6 @@
-// BetterTab's background service worker.
-//
+import { saveForLater } from './later.js';
+
+// BetterTab's background service worker: Gmail sign-in checks, and "Save for later" on right-click.
 // Gmail accounts (js/google-widget.js) asks Gmail's inbox feed which email is signed in at
 // /u/0, /u/1, … until a number isn't signed in. For that last number Gmail answers with an
 // old-style "sign in required" (HTTP Basic auth), and when a page makes the request the browser
@@ -44,4 +45,30 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type !== 'gmail-slot' || sender.id !== chrome.runtime.id || sender.tab?.url?.startsWith('http')) return false;
   readGmailSlot(Number(msg.u) | 0).then(reply);
   return true; // reply comes later
+});
+
+/* ---------- "Save for later" in the right-click menu (Settings → Top bar) ---------- */
+
+const SAVE_PAGE = 'later-page', SAVE_LINK = 'later-link';
+const WEB = ['http://*/*', 'https://*/*'];
+const menuWanted = (state) => state?.settings?.laterMenu !== false; // on until it's turned off
+
+let menuWork = Promise.resolve(); // one rebuild at a time, or two could add the same item twice
+function buildMenu() {
+  menuWork = menuWork.then(async () => {
+    const { state } = await chrome.storage.local.get('state');
+    await chrome.contextMenus.removeAll();
+    if (!menuWanted(state)) return;
+    chrome.contextMenus.create({ id: SAVE_PAGE, title: 'Save page for later', contexts: ['page'], documentUrlPatterns: WEB });
+    chrome.contextMenus.create({ id: SAVE_LINK, title: 'Save link for later', contexts: ['link'], targetUrlPatterns: WEB });
+  }).catch(() => {}); // the next rebuild tries again
+}
+chrome.runtime.onInstalled.addListener(buildMenu);
+chrome.runtime.onStartup.addListener(buildMenu);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.state && menuWanted(changes.state.oldValue) !== menuWanted(changes.state.newValue)) buildMenu();
+});
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === SAVE_LINK) saveForLater([{ url: info.linkUrl, title: info.selectionText || info.linkUrl }]);
+  else if (info.menuItemId === SAVE_PAGE) saveForLater([{ url: info.pageUrl, title: tab?.title }]);
 });
