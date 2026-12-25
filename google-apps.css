@@ -1,5 +1,5 @@
 #gappsBtn { margin-left: auto; }
-#gappsBtn ~ #widgetsBtn { margin-left: 10px; }
+body.gapps-on:not(.tb-no-gapps) #gappsBtn ~ #widgetsBtn { margin-left: 10px; }
 
 #gappsPanel {
   position: absolute; top: 76px; right: 26px; width: 324px;

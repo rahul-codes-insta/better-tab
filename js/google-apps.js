@@ -1,4 +1,6 @@
 // Google apps launcher: the nine-dot button from Chrome's normal new tab page.
+import * as store from './store.js';
+import { note } from './quiet-errors.js';
 import { loadGoogleAccounts } from './google-widget.js';
 
 // [name, link, icon], in the order of the Google apps menu. The first nine are the favourites.
@@ -53,19 +55,18 @@ const MORE = [
 
 const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
 
-// Favourites can be edited like Chrome's menu: pencil, then click or drag. Saved in this browser.
+// Favourites can be edited like Chrome's menu: pencil, then click or drag. Saved with the rest of
+// BetterTab's data, so backups and Reset everything include them.
 const ALL = [...FAVOURITES, ...MORE];
-const KEY = 'bettertab.gappsFavourites';
+const KEY = 'gapps:favs';
 
-function loadFavs() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(KEY));
-    if (Array.isArray(saved)) return [...new Set(saved)].map((n) => ALL.find((a) => a[0] === n)).filter(Boolean);
-  } catch {}
+async function loadFavs() {
+  const saved = (await store.get(KEY))[KEY];
+  if (Array.isArray(saved)) return [...new Set(saved)].map((n) => ALL.find((a) => a[0] === n)).filter(Boolean);
   return FAVOURITES.slice();
 }
 
-let favs = loadFavs();
+let favs = FAVOURITES.slice();
 let editing = false;
 let dragged = null;
 let initial = 'G';
@@ -75,7 +76,7 @@ function move(app, toFav, before) {
   const to = favs.indexOf(before);
   favs = favs.filter((a) => a !== app);
   if (toFav) favs.splice(to < 0 ? favs.length : to, 0, app);
-  try { localStorage.setItem(KEY, JSON.stringify(favs.map((a) => a[0]))); } catch {}
+  store.set({ [KEY]: favs.map((a) => a[0]) }).catch((e) => note('favourites not saved', e));
   render();
 }
 
@@ -176,3 +177,12 @@ document.addEventListener('keydown', (e) => {
 });
 // like Chrome's menu, close when the window or tab loses focus
 window.addEventListener('blur', () => { if (!panel.hidden) setOpen(false); });
+
+// Saved favourites, now and whenever another tab changes them.
+const syncFavs = () => loadFavs().then((saved) => {
+  if (editing || saved.join() === favs.join()) return; // while editing, this tab has the newest list
+  favs = saved;
+  if (panel.hasChildNodes()) render();
+}).catch((e) => note('favourites not readable', e));
+syncFavs();
+store.onChange((c) => { if (c[KEY]) syncFavs(); });

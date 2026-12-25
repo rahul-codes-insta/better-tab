@@ -38,6 +38,7 @@ const DEFAULT_SETTINGS = {
   barScale: 100,       // % size of the app bar and its icons
   showAdvanced: false,
   widgetsShown: true,      // top-right button shows / hides widgets
+  googleApps: true,        // top-right button opens the Google apps menu
   searchOn: true,          // search bar above the bar / Keep watching
   searchEngine: 'google',  // last service used in the search bar
   watchOn: true,           // Keep watching row; off gives widgets more room
@@ -216,6 +217,7 @@ function applyTypeStyle() {
   setClock24(st.clock24); // widgets, weather and Notes follow the clock's 12/24-hour choice
   root.setProperty('--bar-scale', st.barScale / 100);
   document.body.classList.toggle('clock-mini', !!st.clockMini);
+  document.body.classList.toggle('gapps-on', st.googleApps !== false);
   applyClockColor();
   if (typeof updateArrows === 'function') requestAnimationFrame(updateArrows);
   if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
@@ -406,9 +408,10 @@ function renderProfiles() {
 // The top bar keeps its height at any size, giving things up as the window narrows:
 // 1. the mode switch shrinks to one round button (tap to open it),
 // 2. the small clock drops the date,
-// 3. the night button goes, then 4. the widgets button, and the small clock moves to the right end.
+// 3. the Google apps button goes, then 4. the night button, then 5. the widgets button, and the
+// small clock moves to the right end.
 // The small clock stays centred until then.
-const TB_CLASSES = ['tb-compact', 'tb-no-date', 'tb-no-night', 'tb-no-widgets', 'tb-clock-right'];
+const TB_CLASSES = ['tb-compact', 'tb-no-date', 'tb-no-gapps', 'tb-no-night', 'tb-no-widgets', 'tb-clock-right'];
 function fitTopbar() {
   const body = document.body, nav = $('#profiles'), time = $('.time');
   if (!state || !time) return;
@@ -429,12 +432,15 @@ function fitTopbar() {
   const withDate = mini ? span([...time.children]) : 0;
   const timeOnly = mini ? span([clockEl]) : 0;
   const levels = mini
-    ? [[], ['tb-compact'], ['tb-compact', 'tb-no-date'], ['tb-compact', 'tb-no-date', 'tb-no-night'],
-      ['tb-compact', 'tb-no-date', 'tb-no-night', 'tb-no-widgets', 'tb-clock-right']]
-    : [[], ['tb-compact'], ['tb-compact', 'tb-no-night'], ['tb-compact', 'tb-no-night', 'tb-no-widgets']];
+    ? [[], ['tb-compact'], ['tb-compact', 'tb-no-date'], ['tb-compact', 'tb-no-date', 'tb-no-gapps'],
+      ['tb-compact', 'tb-no-date', 'tb-no-gapps', 'tb-no-night'],
+      ['tb-compact', 'tb-no-date', 'tb-no-gapps', 'tb-no-night', 'tb-no-widgets', 'tb-clock-right']]
+    : [[], ['tb-compact'], ['tb-compact', 'tb-no-gapps'], ['tb-compact', 'tb-no-gapps', 'tb-no-night'],
+      ['tb-compact', 'tb-no-gapps', 'tb-no-night', 'tb-no-widgets']];
+  const gapps = state.settings.googleApps !== false;
   const fits = (lv) => {
     const left = lv.includes('tb-compact') ? smallNav : fullNav;
-    const nBtn = (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1);
+    const nBtn = (gapps && !lv.includes('tb-no-gapps') ? 1 : 0) + (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1);
     const right = nBtn ? nBtn * btn + (nBtn - 1) * btnGap : 0;
     if (!mini) return pad + left + room + right + pad <= W;
     const cw = lv.includes('tb-no-date') ? timeOnly : withDate;
@@ -1577,6 +1583,10 @@ const SETTINGS = [
         onChange: () => renderDock(),
       },
       { type: 'slider', key: 'barScale', label: 'Bar size', min: 70, max: 150, step: 1, format: pct, onChange: () => applyTypeStyle() },
+      {
+        type: 'toggle', key: 'googleApps', label: 'Google apps button',
+        hint: 'Opens Drive, Gmail and more, from the top right corner', onChange: () => applyTypeStyle(),
+      },
       { type: 'slider', key: 'barCount', label: 'Icons shown', min: 3, max: 16, step: 1, advanced: true, onChange: () => renderDock() },
       {
         type: 'toggle', key: 'appsNewTab', label: 'Open apps in a new tab', advanced: true,
@@ -1820,8 +1830,8 @@ async function resetEverything() {
   location.reload();
 }
 /**
- * What a backup may restore, checked before anything is saved. Only three things come in: the
- * main state (apps, modes, widgets, settings), notes, and app icons. Everything else in the file
+ * What a backup may restore, checked before anything is saved. Only four things come in: the
+ * main state (apps, modes, widgets, settings), notes, Google apps favourites, and app icons. Everything else in the file
  * (update records, sign-ins, caches) is ignored: those belong to this computer only, and a file
  * from someone else must never be able to set them (e.g. where Update now downloads from).
  * Throws when the file isn't a usable backup, so a broken file can't leave the new tab blank.
@@ -1847,6 +1857,8 @@ function checkBackup(data) {
   if (obj(data.notes) && Array.isArray(data.notes.list)) {
     out.notes = { ...data.notes, list: data.notes.list.filter((n) => obj(n) && typeof n.id === 'string') };
   }
+  const favs = data['gapps:favs'];
+  if (Array.isArray(favs)) out['gapps:favs'] = favs.filter((n) => typeof n === 'string').slice(0, 100);
   for (const [k, v] of Object.entries(data)) {
     if (/^icon:[\w-]{1,60}$/.test(k) && typeof v === 'string' && v.startsWith('data:image/') && v.length < 3e6) out[k] = v;
   }
