@@ -86,7 +86,7 @@ A few ideas guide every decision:
 
 BetterTab isn't on the Chrome Web Store yet, so you load it yourself. It takes about a minute.
 
-1. **Download it.** Click **[Download BetterTab](https://github.com/rahul-codes-insta/better-tab/releases/latest/download/BetterTab.zip)**, or get `BetterTab.zip` from the [latest release](https://github.com/rahul-codes-insta/better-tab/releases/latest).
+1. **Download it.** Click **[Download BetterTab](https://github.com/rahul-codes-insta/better-tab/releases/latest/download/BetterTab.zip)**, or get `BetterTab.zip` from the [latest release](https://github.com/rahul-codes-insta/better-tab/releases/latest). Use this link rather than GitHub's green **Code** button, which downloads the source code.
 2. **Unzip it** somewhere it can stay, for example your Documents folder. You get a folder called `BetterTab`. Chrome loads the extension from this folder, so don't delete or move it afterwards.
 3. **Open the extensions page.** Type `chrome://extensions` in the address bar and press Enter.
 4. **Turn on Developer mode** with the switch in the top-right corner.
@@ -196,11 +196,18 @@ There's no build step. Edit a file, press **↻ reload** on the extension card, 
 
 BetterTab is open source, and contributions of every size are welcome: a bug report, a typo fix, a new widget, a wallpaper, or a whole new idea.
 
+Pull requests go to the **`develop`** branch. `main` only holds released versions, so please don't open pull requests against it.
+
 1. **Fork** this repository and clone your fork.
 2. **Load it in Chrome** with *Load unpacked* (see [Install](#install-in-chrome)).
-3. **Create a branch:** `git checkout -b my-change`
+3. **Create a branch from `develop`:**
+   ```
+   git remote add upstream https://github.com/rahul-codes-insta/better-tab.git
+   git fetch upstream
+   git checkout -b my-change upstream/develop
+   ```
 4. **Make your change**, then reload the extension and check it in a new tab.
-5. **Open a pull request** describing what you changed and why. Screenshots or a short clip help a lot for anything visual.
+5. **Open a pull request** and set its **base** branch to `develop` (GitHub picks `main` unless you change it). Describe what you changed and why. Screenshots or a short clip help a lot for anything visual.
 
 A few things that keep the project feeling like itself:
 
