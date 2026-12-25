@@ -126,6 +126,22 @@ If you cloned the repository instead, just `git pull` and press reload.
 
 Click **Remove** on BetterTab's card in `chrome://extensions`. This also deletes everything BetterTab saved in your browser. If you want to keep your apps, modes and settings, use **Settings → Backup → Export** first (wallpapers you made aren't included in the backup).
 
+## Install in Firefox
+
+Firefox support is experimental. BetterTab is built for Chrome, so the Firefox build uses its own manifest, `manifest.firefox.json`. It needs Firefox 121 or newer.
+
+1. **Download it.** Get `BetterTab.zip` from the [latest release](https://github.com/rahul-codes-insta/better-tab/releases/latest) and unzip it somewhere it can stay.
+2. **Use the Firefox manifest.** In the unzipped folder, rename `manifest.json` to `manifest.chrome.json`, then rename `manifest.firefox.json` to `manifest.json`.
+3. **Open `about:debugging#/runtime/this-firefox`** and click **Load Temporary Add-on…**.
+4. **Choose the `manifest.json` file** in that folder, then open a new tab.
+5. **Allow site access** (needed for the Gmail widget): open `about:addons`, click BetterTab, then **Permissions**, and turn on access to all sites.
+
+Good to know:
+
+- Release Firefox only keeps unsigned add-ons until it restarts, so repeat steps 3 and 4 after each restart. For a permanent install, use Firefox Developer Edition, Nightly or ESR, set `xpinstall.signatures.required` to `false` in `about:config`, and install the folder zipped up as an `.xpi`.
+- The one-click updater and the "pick your install folder" step rely on Chrome-only features and don't work in Firefox. Update by hand with a new download.
+- Icons fall back to Google's favicon service and letter tiles, and Pinterest sign-in may not work.
+
 ## Getting started
 
 - **Add an app:** press **+** in the dock and paste a link. The name and icon fill in by themselves.
@@ -215,7 +231,7 @@ Not sure where to start? Open an [issue](https://github.com/rahul-codes-insta/be
 
 - Publish on the Chrome Web Store
 - More built-in wallpapers
-- Firefox support
+- Full Firefox support (an experimental install is described under [Install in Firefox](#install-in-firefox))
 - Sync settings across your computers (optional)
 
 Have an idea? [Open an issue](https://github.com/rahul-codes-insta/better-tab/issues/new).
