@@ -35,6 +35,14 @@ export const SOURCE_LABEL = {
   letter: 'Letter tile',
 };
 
+export function isSafeUrl(url) {
+  if (typeof url !== 'string') return false;
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'https:' || protocol === 'http:';
+  } catch { return false; }
+}
+
 export function normalizeUrl(input) {
   let s = String(input || '').trim();
   if (!s) throw new Error('Enter a link');
