@@ -2643,6 +2643,52 @@ body.wall-light-bottom .continue-label { transition: color .5s ease, opacity .3s
 .widget.size-2x4 .tw-meta .tw-badge:not(.lozenge):not(.st-bad) { display: none; }
 .tw-meta .tw-sub { flex-shrink: 0; max-width: 62%; overflow: hidden; text-overflow: ellipsis; }
 
+/* ---------- GitHub repo ---------- */
+.widget.type-ghrepo .tw { --tw-accent: #3fb950; height: 100%; overflow: hidden; }
+.widget.type-ghrepo.theme-own {
+  background: #fff; color: #1f2328; border-color: rgba(0,0,0,.05); box-shadow: 0 14px 36px rgba(0,0,0,.22);
+}
+.widget.type-ghrepo.theme-own .tw { --tw-accent: #1a7f37; --tw-muted: #656d76; --tw-soft: rgba(31,35,40,.06); --tw-line: rgba(31,35,40,.08); }
+.widget.type-ghrepo.theme-own .w-move, .widget.type-ghrepo.theme-own .w-close { color: rgba(0,0,0,.35); }
+.widget.type-ghrepo.theme-own .w-move:hover, .widget.type-ghrepo.theme-own .w-close:hover { color: #1f2328; }
+.widget.type-ghrepo .tw-head { flex: none; min-height: 26px; padding: 0; margin-bottom: 10px; }
+.widget.type-ghrepo .gr-repo { min-width: 0; color: inherit; text-decoration: none; }
+.widget.type-ghrepo .gr-repo[href]:hover { color: var(--tw-accent); }
+.gr-counts { display: flex; gap: 10px; min-width: 0; }
+.gr-count { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; color: inherit; text-decoration: none; }
+.gr-count b { font-size: 22px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; color: var(--tw-accent); white-space: nowrap; }
+.gr-count span { font-size: 12px; color: var(--tw-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gr-count:hover b { text-decoration: underline; }
+.widget.type-ghrepo.size-4x2 .gr-counts { flex: 1; align-items: center; flex-wrap: nowrap; overflow: hidden; }
+.widget.type-ghrepo.size-4x2 .gr-count { min-width: max-content; }
+.widget.type-ghrepo.size-4x2 .gr-count b { font-size: 26px; }
+.widget.type-ghrepo.size-4x2 .gr-more { display: none; }
+.widget.type-ghrepo.size-4x4 .gr-counts { flex: none; flex-wrap: wrap; row-gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--tw-line); }
+.widget.type-ghrepo.size-4x4 .gr-count { flex: 1 0 auto; min-width: max-content; }
+.widget.type-ghrepo.size-4x4 .gr-count b { font-size: 18px; }
+.gr-more { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding-top: 10px; }
+.gr-more::-webkit-scrollbar { display: none; }
+.gr-more:focus-visible { outline: 2px solid var(--tw-accent); outline-offset: -2px; }
+.gr-sec + .gr-sec { border-top: 1px solid var(--tw-line); margin-top: 10px; padding-top: 10px; }
+.gr-h { display: flex; align-items: baseline; gap: 8px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--tw-muted); }
+.gr-h span { font-weight: 650; letter-spacing: 0; text-transform: none; font-size: 12px; }
+.gr-list { --gr-row-inset: 12px; list-style: none; margin: 4px 0 0; padding: 0; }
+.gr-list .tw-row { gap: 8px; padding: 6px var(--gr-row-inset); }
+.gr-list .tw-group { padding-inline: var(--gr-row-inset); }
+.gr-empty { margin: 4px 0 0; font-size: 13px; color: var(--tw-muted); }
+.gr-rel-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 4px 0 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.gr-tag { font-weight: 700; color: var(--tw-accent); text-decoration: none; }
+.gr-tag:hover { text-decoration: underline; }
+.gr-ahead { color: var(--tw-muted); }
+.widget.type-ghrepo .tw-msg { padding: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.widget.type-ghrepo .gr-signin {
+  border: 0; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  background: var(--tw-accent); color: #fff; font: 600 12.5px Inter, system-ui, sans-serif;
+}
+.gr-sec .gr-signin { margin-top: 8px; }
+.widget.type-ghrepo .tw-mark.issue { background: var(--tw-accent); }
+.widget.type-ghrepo .tw-mark.pr { background: transparent; box-shadow: inset 0 0 0 1.6px var(--tw-accent); }
+
 /* Calendar connect: the path at a glance, then clear steps */
 .cal-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 2px 0 14px; padding: 9px 11px; border-radius: 11px; background: rgba(255,255,255,.06); font-size: 12px; line-height: 1.4; }
 .cal-path span { font-weight: 600; color: rgba(255,255,255,.9); }
