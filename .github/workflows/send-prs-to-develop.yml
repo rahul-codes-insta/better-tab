@@ -1,0 +1,34 @@
+# main only holds released versions. A pull request that someone else opens against main
+# is moved to develop. The repository owner's own pull requests stay where they are, so
+# releases (develop into main) still work.
+#
+# pull_request_target gives this job a token that can edit pull requests from forks.
+# Keep it safe: never check out or run code from the pull request here.
+name: Send pull requests to develop
+
+on:
+  pull_request_target:
+    types: [opened, reopened, edited]
+    branches: [main]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  move:
+    # Skipped for the owner's pull requests, for develop into main, and when the owner
+    # edits someone's pull request (so the owner can point one at main on purpose).
+    if: >-
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.user.login != github.repository_owner &&
+      !(github.event.action == 'edited' && github.event.sender.login == github.repository_owner) &&
+      !(github.event.pull_request.head.ref == 'develop' &&
+        github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Change the base branch to develop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_PATH: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+        run: gh api --method PATCH "$PR_PATH" -f base=develop --jq '"Base is now " + .base.ref'
