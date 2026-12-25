@@ -52,6 +52,7 @@ A few ideas guide every decision:
 - Clock size, weight, fade and position, wallpaper blur, small clock in the top bar, 12/24-hour time
 - Text turns dark automatically on light wallpapers so it stays readable
 - Night mode that dims everything for late evenings
+- Minimal look that hides the buttons until you point at them (**Settings → Top bar**)
 
 **3D Wallpaper Engine**
 - Turn any photo into a wallpaper with the clock behind the subject
@@ -63,6 +64,8 @@ A few ideas guide every decision:
 - Bar or Drawer style, drag to reorder, keyboard navigation
 - One search box for your apps and the web, with Google, Claude, ChatGPT, Perplexity and more
 - Start typing anywhere on the page to search
+- Save for later: right-click any page or link to keep it for another time
+- Tabs & saved, top right: saved pages, open tabs and recently closed tabs in one place
 
 **Modes**
 - Chill and Work (and more), each with its own apps, wallpaper and clock
@@ -155,6 +158,7 @@ BetterTab has no backend. It doesn't collect analytics, doesn't use cookies and 
 
 - **Settings, apps, notes, widgets and wallpapers** are stored in your browser (`chrome.storage` and IndexedDB).
 - **Keep watching** reads only the title, episode, poster and progress from the video player on Prime Video, Netflix and JioHotstar, and saves them on this computer. Turning it off deletes what was saved.
+- **Tabs & saved** lists your open and recently closed tabs only while its panel is open, and never stores them. Pages you save for later stay in your browser, and are part of a backup you export.
 - **Gmail accounts** reads Gmail's own inbox feed (`mail.google.com/mail/u/0/feed/atom`, `/u/1`, …) with your browser's existing Gmail sign-in, to learn which email is at each number. Nothing else is used, and the list is kept on this computer and left out of backups.
 - **Update check:** once a day BetterTab asks GitHub (`api.github.com`) for the latest release, to tell you when a new version is out. It sends nothing about you, and you can turn it off in **Settings → About**.
 - **Network requests** are made only for what you use: app icons (from the sites themselves, the App Store, or Brandfetch if you add a key), weather from [Open-Meteo](https://open-meteo.com/), the depth model from Hugging Face when you choose to download it, and the services you connect in widgets (Google Calendar, GitHub, GitLab, Jira, Pinterest). Tokens for those stay on this computer and are left out of backups. The GitHub repo widget reads a public repository from `api.github.com` with no token. A token is optional, and only so it can show review requests, mentions and failing checks.
@@ -167,7 +171,9 @@ BetterTab has no backend. It doesn't collect analytics, doesn't use cookies and 
 | `favicon` | Show site icons for your apps |
 | `geolocation` | Local weather, only if you allow it (you can type a city instead) |
 | `identity` | Sign in to Pinterest for the Pinterest widget |
-| Access to all sites | Find app icons from any site you add, and read watch progress on streaming sites |
+| `contextMenus` | Add “Save for later” to the right-click menu |
+| `sessions` (optional) | List recently closed tabs, only after you click **Show** in Tabs & saved |
+| Access to all sites | Find app icons from any site you add, read watch progress on streaming sites, and show the names of your open tabs in Tabs & saved |
 
 ## Project structure
 
@@ -181,6 +187,7 @@ better-tab/
 │   ├── app.js           Boot, settings, dock, wallpapers, clock, modes
 │   ├── widgets*.js      The widget layer and every widget type
 │   ├── notes.js         The Notes app
+│   ├── tabs-panel.js    Tabs & saved: saved pages, open and recently closed tabs
 │   ├── search.js        Search bar and engines
 │   ├── engine.js        3D Wallpaper Engine (depth model + cut-out)
 │   ├── palette.js       Clock colours picked from a picture
