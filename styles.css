@@ -1021,6 +1021,29 @@ dialog.settings .wall-for { margin: 2px 0 8px; }
   transition: transform .3s cubic-bezier(.3,.7,.4,1), box-shadow .3s ease;
 }
 @media (prefers-reduced-motion: reduce) { .widget.holding { transform: none; } }
+/* Free mode: the curved line at a widget's corner; drag it to resize (widgets.js → sizer).
+   It hugs the outside of the corner. Only the line itself takes the pointer, with some room around it. */
+.w-sizer {
+  position: absolute; width: 0; height: 0; padding: 0; border: 0; background: none;
+  pointer-events: none; outline: none; animation: w-in .18s ease;
+}
+.w-sizer.left { transform: scaleX(-1); }
+.w-sizer svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
+.w-sizer path { fill: none; stroke-linecap: round; }
+.w-sizer .grab { stroke: transparent; stroke-width: 22; pointer-events: stroke; cursor: nwse-resize; touch-action: none; }
+.w-sizer.left .grab { cursor: nesw-resize; }
+.w-sizer .line {
+  stroke: rgba(255,255,255,.85); stroke-width: 4.5;
+  filter: drop-shadow(0 0 1px rgba(0,0,0,.45)) drop-shadow(0 1px 4px rgba(0,0,0,.35));
+  transition: stroke-width .16s ease, stroke .16s ease;
+}
+.w-sizer:hover .line, .w-sizer:focus-visible .line, .sizing-widget .w-sizer .line { stroke: #fff; stroke-width: 6.5; }
+.w-sizer:focus-visible .line { stroke: #0a84ff; }
+.widget-layer.hidden-widgets .w-sizer { display: none; }
+.widget.sizing { transition: none; }
+body.sizing-widget { user-select: none; }
+body.sizing-widget, body.sizing-widget * { cursor: nwse-resize !important; }
+body.sizing-widget.from-left, body.sizing-widget.from-left * { cursor: nesw-resize !important; }
 /* The whole area a widget can move in, shown while it is in hand. */
 .w-zone {
   position: absolute; border-radius: calc(var(--wu) * .27); pointer-events: none;
@@ -2237,7 +2260,7 @@ dialog.w-connect::backdrop { background: rgba(0, 8, 10, .3); }
 .ev { --u: min(1cqw, 1.2cqh); height: 100%; display: flex; flex-direction: column; gap: calc(var(--u) * 2.4); color: var(--ev-text); font-family: Inter, system-ui, sans-serif; }
 .ev-week { flex: none; border-radius: calc(var(--u) * 6); background: var(--ev-strip); padding: calc(var(--u) * 4) calc(var(--u) * 3) calc(var(--u) * 3); text-align: center; }
 .ev-month { font-size: calc(var(--u) * 4.6); font-weight: 500; color: var(--ev-muted); margin-bottom: calc(var(--u) * 2.6); }
-.ev-days { display: grid; grid-template-columns: repeat(7, 1fr); }
+.ev-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); } /* never wider than a narrow widget */
 .ev-day {
   display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 1.4); border: 0; padding: 0; background: none;
   color: var(--ev-text); cursor: pointer; font: inherit;

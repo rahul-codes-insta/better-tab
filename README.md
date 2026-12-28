@@ -78,7 +78,7 @@ A few ideas guide every decision:
 - Gmail accounts: every Gmail account signed in on your browser, one click to each inbox
 - App folders that grow with your apps, or stay a compact square with the rest one click away
 - GitHub contributions, GitHub repo, GitLab, Jira and Pinterest
-- Snap to a grid or move freely; several sizes; each has its own small settings menu
+- Snap to a grid or move freely, where you can drag a widget's corner to any size and stack widgets; several sizes; each has its own small settings menu
 
 **Notes**
 - A built-in notes app that opens over the page, with starred notes pinned to the top
