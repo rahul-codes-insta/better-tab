@@ -151,6 +151,20 @@ function runList(body, w, api, ui, { authKey, load, render }) {
 
 const refreshEvery = (w) => ({ label: 'Refresh every', choice: [['5', '5m'], ['15', '15m'], ['30', '30m']], get: () => String(w.data.every || 15), set: (v) => { w.data.every = +v; } });
 
+function showHttpHint(input) {
+  const hint = document.createElement('p');
+  hint.className = 'wcn-hint';
+  hint.textContent = 'This address uses HTTP. Your token travels unencrypted over the network.';
+  input.after(hint);
+  const update = () => {
+    let url;
+    try { url = new URL(input.value.trim()); } catch { /* incomplete address */ }
+    hint.hidden = url?.protocol !== 'http:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  };
+  input.addEventListener('input', update);
+  update();
+}
+
 /* ================= GitLab ================= */
 
 async function gl(auth, path) {
@@ -172,7 +186,9 @@ const glProject = (s, host) => {
   s = String(s || '').trim();
   if (!s) return '';
   try { if (/^https?:/i.test(s)) s = new URL(s).pathname; } catch { /* keep */ }
-  return s.replace(/^\/+|\/+$/g, '').replace(/\/-\/.*$/, '').replace(new RegExp(`^${(host || '').replace(/^https?:\/\//, '')}/`), '');
+  const prefix = host ? host.replace(/^https?:\/\//, '') + '/' : '';
+  const path = s.replace(/^\/+|\/+$/g, '').replace(/\/-\/.*$/, '');
+  return prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path;
 };
 
 const GL_VIEWS = [
@@ -323,6 +339,7 @@ export const teamWidgets = {
             </div>`;
           const host = box.querySelector('.tw-host'), token = box.querySelector('.tw-token'), hint = box.querySelector('.wcn-hint'), go = box.querySelector('.wcn-go');
           host.value = auth?.host || 'https://gitlab.com';
+          showHttpHint(host);
           setTimeout(() => token.focus(), 50);
           const submit = async () => {
             const h = glHost(host.value);
@@ -430,6 +447,7 @@ export const teamWidgets = {
           const site = box.querySelector('.tw-site'), email = box.querySelector('.tw-email'), token = box.querySelector('.tw-token');
           const hint = box.querySelector('.wcn-hint'), go = box.querySelector('.wcn-go');
           site.value = auth?.site?.replace(/^https:\/\//, '') || '';
+          showHttpHint(site);
           email.value = auth?.email || '';
           setTimeout(() => (auth ? token : site).focus(), 50);
           const submit = async () => {

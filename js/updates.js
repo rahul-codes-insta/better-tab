@@ -76,7 +76,7 @@ async function latestRelease() {
 
 /**
  * The newer release, or null when you're up to date (or it's switched off / dismissed).
- * Asks GitHub at most once a day unless force is set (Settings → About → Check now).
+ * Asks GitHub at most once a day unless force is set (Settings → Backup and updates → Check now).
  */
 export async function checkForUpdate({ force = false, ignoreDismissed = false } = {}) {
   const got = await store.get([KEY, DISMISSED]);

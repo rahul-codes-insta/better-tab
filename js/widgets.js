@@ -8,6 +8,7 @@
 //   optional settings(widget) → extra rows for the widget's gear menu, each one of
 //     { label, get(), set(v) }                 a toggle
 //     { label, text: true, get(), set(v) }     a text field
+//     { label, select: [[value, label]], … }   a drop-down, for choices that can grow long
 //     { label, run() }                         a button (closes the menu)
 // Every widget uses the same four sizes on one grid. Do not invent a new width.
 //   2×2 small square, 2×4 wide (4 cells across, 2 down), 4×4 large square, 6×4 extra wide.
@@ -21,6 +22,8 @@ import { extraWidgets } from './widgets-more.js';
 import { teamWidgets } from './team-widgets.js';
 import { googleWidgets } from './google-widget.js';
 import { githubRepoWidget } from './widgets-github.js';
+import { todoWidget } from './todo-widget.js';
+import { CHEVRON, openMenu as openChoices, closePop } from './todo-pop.js';
 import { fmtTime, use24 } from './timefmt.js';
 import { tidyHints } from './settings-ui.js';
 
@@ -70,7 +73,6 @@ function lookOf(w) {
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 const ICONS = {
-  todo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.2l2.3 2.3 4.7-4.9"/></svg>',
   folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.5 5.2 3.5 8.5s-1.1 6.2-3.5 8.5c-2.4-2.3-3.5-5.2-3.5-8.5s1.1-6.2 3.5-8.5z"/></svg>',
   pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21v-6"/><path d="M8.5 3.5h7l-1 6 3 3v2.5h-11V12.5l3-3z"/></svg>',
@@ -89,231 +91,7 @@ const HERE_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const MAX_CITIES = 4;
 
 export const WIDGET_TYPES = {
-  /* ---------- to-do ---------- */
-  todo: {
-    showName: true, // the one widget with a title
-    name: 'To-do',
-    description: 'A checklist. Add it again for another list.',
-    icon: ICONS.todo,
-    size: '2x2', // new ones start small
-    sizes: ['2x2', '2x4', '4x2', '4x4'],
-    theme: {}, // its own look ("Default"): white
-    create: () => ({ items: [], title: 'To-do' }),
-    mount(body, w, api) {
-      const d = w.data;
-      if (d.hideDone) { d.completed = 'hide'; delete d.hideDone; } // older setting
-      if (d.completed === 'hide') d.completed = 'remove';
-      if (d.completed === 'stay') d.completed = 'bottom';
-      if (!d.title) d.title = 'To-do';
-      const widget = body.closest('.widget');
-      widget.classList.add('todo-widget');
-      const name = widget.querySelector('.w-name');
-      name.contentEditable = 'true';
-      name.spellcheck = false;
-      name.title = 'Click to rename';
-      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); name.blur(); } });
-      name.addEventListener('blur', () => {
-        const v = name.textContent.replace(/\s+/g, ' ').trim().slice(0, 32) || 'To-do';
-        name.textContent = v;
-        if (v !== d.title) { d.title = v; api.save(); }
-      });
-      // Shows on hover, and always while the list is empty. While adding, it's the tick that saves.
-      const PLUS = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>';
-      const TICK = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M5.5 12.5l4.2 4.2 8.8-9.2"/></svg>';
-      const plus = document.createElement('button');
-      plus.type = 'button';
-      plus.className = 'todo-fab';
-      widget.append(plus);
-      body.innerHTML = `
-        <div class="todo-progress" hidden><span></span></div>
-        <div class="todo-scroll">
-          <ul class="todo-list"></ul>
-          <form class="todo-add" hidden><input type="text" placeholder="New task" maxlength="120" aria-label="New task"></form>
-        </div>`;
-      const scroller = body.querySelector('.todo-scroll');
-      const list = body.querySelector('.todo-list');
-      const form = body.querySelector('.todo-add');
-      const input = form.querySelector('input');
-      const progress = body.querySelector('.todo-progress');
-      const items = () => (d.items = d.items || []);
-      const removeDone = () => d.completed === 'remove';
-      let dragId = null;
-
-      // Starred first, then the list's own order; finished tasks sink to the bottom.
-      function visible() {
-        const rank = (x) => (x.done ? 2 : 0) + (x.star && !x.done && d.starFirst !== false ? -1 : 0);
-        return items().map((x, i) => [x, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((p) => p[0]);
-      }
-      const commit = () => { api.save(); draw(); };
-      // A finished task is crossed off first, then sinks or goes away.
-      function toggle(li, it) {
-        it.done = !it.done;
-        api.save();
-        li.classList.toggle('done', it.done);
-        clearTimeout(li.settle);
-        li.settle = setTimeout(() => {
-          if (it.done && removeDone()) { d.items = items().filter((x) => x !== it); commit(); } else draw();
-        }, it.done ? 320 : 0); // a moment to see the tick, then it sinks
-      }
-
-      function draw() {
-        list.innerHTML = '';
-        const shown = visible();
-        for (const it of shown) {
-          const li = document.createElement('li');
-          li.className = 'todo-item' + (it.done ? ' done' : '') + (it.star ? ' starred' : '');
-          li.draggable = true;
-          li.innerHTML = `<span class="todo-check" aria-hidden="true"></span><span class="todo-text"></span><button type="button" class="todo-star" aria-pressed="${!!it.star}" aria-label="${it.star ? 'Unstar task' : 'Star task'}">${ICONS.star}</button><button type="button" class="todo-del" aria-label="Delete task">${ICONS.x}</button>`;
-          li.setAttribute('role', 'checkbox');
-          li.setAttribute('aria-checked', String(!!it.done));
-          li.tabIndex = 0;
-          const text = li.querySelector('.todo-text');
-          text.textContent = it.text;
-          text.title = it.text + ' · Double-click to edit';
-          // One click ticks it straight away. A double-click on the text edits it instead
-          // (and takes back the tick its first click made).
-          li.addEventListener('click', (e) => {
-            if (e.target.closest('button, input')) return;
-            if (e.detail > 1) return;
-            toggle(li, it);
-          });
-          li.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && e.target === li) { e.preventDefault(); toggle(li, it); } });
-          li.querySelector('.todo-star').addEventListener('click', () => { it.star = !it.star; commit(); });
-          li.querySelector('.todo-del').addEventListener('click', () => { d.items = items().filter((x) => x !== it); commit(); });
-          text.addEventListener('dblclick', () => {
-            clearTimeout(li.settle);
-            it.done = !it.done; // undo the first click's tick
-            api.save();
-            li.classList.toggle('done', it.done);
-            edit(li, it);
-          });
-          // drag to reorder
-          li.addEventListener('dragstart', (e) => { dragId = it.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', it.text); li.classList.add('dragging'); });
-          li.addEventListener('dragend', () => { dragId = null; draw(); });
-          li.addEventListener('dragover', (e) => {
-            if (!dragId || dragId === it.id) return;
-            e.preventDefault();
-            const r = li.getBoundingClientRect();
-            list.querySelectorAll('.drop-above,.drop-below').forEach((x) => x.classList.remove('drop-above', 'drop-below'));
-            li.classList.add(e.clientY < r.top + r.height / 2 ? 'drop-above' : 'drop-below');
-          });
-          li.addEventListener('drop', (e) => {
-            if (!dragId) return;
-            e.preventDefault();
-            const arr = items();
-            const [moved] = arr.splice(arr.findIndex((x) => x.id === dragId), 1);
-            arr.splice(arr.indexOf(it) + (li.classList.contains('drop-below') ? 1 : 0), 0, moved);
-            api.save();
-          });
-          list.append(li);
-        }
-        const total = items().length, done = items().filter((x) => x.done).length;
-        api.setCount(!d.count || !total ? '' : done === total ? 'All done' : `${total - done} left`);
-        list.hidden = !shown.length;
-        widget.classList.toggle('todo-empty', !total);
-        progress.hidden = !d.progress || !total;
-        progress.firstElementChild.style.width = total ? `${(done / total) * 100}%` : '0';
-        requestAnimationFrame(fit);
-      }
-
-      // When the tasks don't fit, the list scrolls and stops halfway through a row, so it's
-      // clear there's more. The space after the last row keeps it clear of the corner button.
-      function fit() {
-        const top = scroller.scrollTop;
-        scroller.classList.remove('scrolls');
-        scroller.style.height = '';
-        const content = list.offsetHeight + (form.hidden ? 0 : form.offsetHeight + 4);
-        const avail = scroller.clientHeight;
-        const row = list.firstElementChild?.offsetHeight;
-        if (content > avail + 1 && row) {
-          scroller.classList.add('scrolls');
-          scroller.style.height = (Math.max(1, Math.floor((avail - row / 2) / row)) + 0.5) * row + 'px';
-        }
-        scroller.scrollTop = top;
-      }
-      new ResizeObserver(() => fit()).observe(body);
-
-      function setAdding(on) {
-        form.hidden = !on;
-        widget.classList.toggle('adding', on);
-        plus.innerHTML = on ? TICK : PLUS;
-        plus.title = on ? 'Save task' : 'Add a task';
-        plus.setAttribute('aria-label', plus.title);
-        fit();
-      }
-      setAdding(false);
-
-      function edit(li, it) {
-        const text = li.querySelector('.todo-text');
-        const field = document.createElement('input');
-        field.className = 'todo-edit';
-        field.value = it.text;
-        field.maxLength = 120;
-        field.setAttribute('aria-label', 'Edit task');
-        li.draggable = false;
-        text.replaceWith(field);
-        field.focus();
-        field.select();
-        let over = false;
-        const finish = (keep) => {
-          if (over) return;
-          over = true;
-          const v = field.value.trim();
-          if (keep) { if (v) it.text = v; else d.items = items().filter((x) => x !== it); api.save(); }
-          draw();
-        };
-        field.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-          if (e.key === 'Escape') { e.stopPropagation(); finish(false); }
-        });
-        field.addEventListener('blur', () => finish(true));
-      }
-
-      const reveal = () => requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; });
-      plus.addEventListener('pointerdown', (e) => { if (!form.hidden) e.preventDefault(); }); // keep typing focus
-      plus.addEventListener('click', () => {
-        if (form.hidden) { setAdding(true); input.focus(); reveal(); return; }
-        if (input.value.trim()) form.requestSubmit();
-        else setAdding(false);
-      });
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const text = input.value.trim();
-        if (!text) return;
-        const it = { id: uid(), text, done: false };
-        if (d.newOnTop) items().unshift(it); else items().push(it);
-        input.value = '';
-        commit();
-        input.focus();
-        reveal();
-      });
-      input.addEventListener('blur', () => { if (!input.value.trim()) setAdding(false); });
-      input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); input.value = ''; setAdding(false); input.blur(); } });
-      draw();
-    },
-    chips: (w) => [
-      { label: 'Tasks left', title: 'How many are left, next to the title', get: () => !!w.data.count, set: (v) => { w.data.count = v; } },
-      { label: 'Progress bar', get: () => !!w.data.progress, set: (v) => { w.data.progress = v; } },
-    ],
-    settings: (w) => [
-      { label: 'List name', text: true, max: 32, placeholder: 'To-do', get: () => w.data.title, set: (v) => { w.data.title = v || 'To-do'; } },
-      { label: 'New tasks go', choice: [['top', 'Top'], ['bottom', 'Bottom']], get: () => (w.data.newOnTop ? 'top' : 'bottom'), set: (v) => { w.data.newOnTop = v === 'top'; } },
-      { label: 'Done tasks', hint: 'Click a task to finish it', choice: [['bottom', 'Sink'], ['remove', 'Remove']], get: () => (w.data.completed === 'remove' ? 'remove' : 'bottom'), set: (v) => { w.data.completed = v; } },
-      { label: 'Starred tasks first', get: () => w.data.starFirst !== false, set: (v) => { w.data.starFirst = v; } },
-      {
-        actions: [
-          { label: 'Clear done', disabled: () => !(w.data.items || []).some((x) => x.done), run: () => { w.data.items = w.data.items.filter((x) => !x.done); } },
-          {
-            label: 'Delete all…', danger: true, disabled: () => !(w.data.items || []).length,
-            run: async () => {
-              const n = w.data.items.length;
-              if (await uiConfirm({ title: 'Delete all tasks?', message: `All ${n} task${n === 1 ? '' : 's'} in this list are deleted.`, confirmLabel: 'Delete all', danger: true })) w.data.items = [];
-            },
-          },
-        ],
-      },
-    ],
-  },
+  ...todoWidget,
 
   /* ---------- world clock ---------- */
   worldclock: {
@@ -1332,9 +1110,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     return el;
   }
 
-  async function remove(w) {
-    const hasData = w.type === 'todo' && w.data.items?.length;
-    if (hasData && !(await uiConfirm({ title: 'Remove this widget?', message: 'Its tasks are removed too.', confirmLabel: 'Remove', danger: true }))) return;
+  function remove(w) {
     const list = getList();
     list.splice(list.indexOf(w), 1);
     save(); render();
@@ -1379,6 +1155,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
 
   function closeMenu() {
     if (menu.hidden) return;
+    closePop();
     mounted.get(menuFor?.id)?.classList.remove('w-editing');
     menu.hidden = true;
     menuFor = null;
@@ -1700,6 +1477,18 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
       }
       if (it.choice.reduce((n, c) => n + c[1].length, 0) > 14) row.classList.add('w-wrap'); // long options go under the label
       row.append(labelBlock(), seg);
+      return row;
+    }
+    if (it.select) {
+      const b = document.createElement('button'), now = it.get();
+      b.type = 'button';
+      b.className = 'td-pick';
+      b.setAttribute('aria-haspopup', 'true');
+      b.innerHTML = `<span></span>${CHEVRON}`;
+      b.firstElementChild.textContent = it.select.find(([v]) => v === now)?.[1] || '';
+      b.setAttribute('aria-label', `${it.label}: ${b.textContent}`);
+      b.addEventListener('click', () => openChoices(b, it.label, it.select.map(([value, label]) => ({ value, label })), now, commit));
+      row.append(labelBlock(), b);
       return row;
     }
     const input = document.createElement('input');

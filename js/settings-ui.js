@@ -4,15 +4,22 @@
 //
 //   { type: 'toggle', key: 'clock24', label: '24-hour clock' }
 //
-// Section:  { id, title, icon (svg string), summary(): string, advanced?, items: [...] }
-// Items (all accept `advanced: true` to hide them until Advanced is on, and `hint`):
+// Section:  { id, title, icon (svg string), summary(): string, items: [...] }
+// Items (all accept `hint`):
 //   toggle   { key | get/set, label, onChange(v) }
 //   segment  { key | get/set, label, options: [{ value, label }], onChange(v) }
 //   slider   { key | get/set, label, min, max, step, format(v), onChange(v) }  — compact, one line
 //   text     { key | get/set, label, placeholder, onChange(v) }               — commits on Enter / blur
 //   buttons  { label?, buttons: [{ label, kind: 'primary'|'ghost'|'danger', onClick(btn) }] }
 //   custom   { render(el), refresh?(el) }
+//   picker   { label?, options: [{ key | get/set, label, icon, hint?, color?, onChange(v), when?, action? }] }
+//            tiles you press to turn on and off. An option can also be { use: id }, to work another
+//            setting's switch, or have `action` instead, to do something once.
 //   group    { label, items: [...] }   — a collapsible "more" drop-down inside a section
+//
+// Two views share the same rows. Advanced is every section. Simple is one page of titled sections, from
+// ctx.simple: [{ title, when?, items: [id | { id, when } | item] }], where id is an item's `id` or `key`.
+// Switching moves those rows across and back. An item written out in full belongs to Simple alone.
 // Any item can also have `when: () => boolean` to show it only when that's true.
 //
 // `key` reads/writes ctx.settings()[key] and calls ctx.save(). `hint` may be a function.
@@ -36,7 +43,6 @@ export function buildSettings(container, sections, ctx) {
   function row(item, cls = '') {
     const el = document.createElement('div');
     el.className = `s-row ${cls}`.trim();
-    if (item.advanced) el.classList.add('adv');
     return el;
   }
   function labelBlock(item) {
@@ -53,6 +59,33 @@ export function buildSettings(container, sections, ctx) {
       refreshers.push(() => { h.textContent = text(item.hint); });
     }
     return wrap;
+  }
+
+  // One option of a picker: a button with an icon and a name, pressed when it's on.
+  function optionButton(o, cls) {
+    const src = o.use ? itemById(o.use) : o;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = cls;
+    btn.innerHTML = '<span class="s-opt-icon"></span><span class="s-opt-name"></span><span class="s-opt-mark" aria-hidden="true"></span>';
+    btn.querySelector('.s-opt-name').textContent = o.label;
+    if (o.color) btn.style.setProperty('--opt', o.color);
+    const icon = btn.querySelector('.s-opt-icon');
+    refreshers.push(() => {
+      if (!icon.firstChild) icon.innerHTML = text(o.icon);
+      const hint = text(o.hint);
+      if (hint) btn.title = hint;
+      if (o.when) btn.hidden = !o.when();
+    });
+    if (o.action) {
+      btn.classList.add('s-opt-action');
+      btn.addEventListener('click', () => o.action());
+      return btn;
+    }
+    const b = binding(src);
+    btn.addEventListener('click', () => commit(src, b, !b.get()));
+    refreshers.push(() => btn.setAttribute('aria-pressed', String(!!b.get())));
+    return btn;
   }
 
   const renderers = {
@@ -163,10 +196,20 @@ export function buildSettings(container, sections, ctx) {
       return el;
     },
 
+    picker(item) {
+      const el = row(item, 's-picker');
+      if (item.label) el.append(labelBlock(item));
+      const grid = document.createElement('div');
+      grid.className = 's-tiles';
+      if (item.label) { grid.setAttribute('role', 'group'); grid.setAttribute('aria-label', item.label); }
+      for (const o of item.options) grid.append(optionButton(o, 's-tile'));
+      el.append(grid);
+      return el;
+    },
+
     group(item) {
       const el = document.createElement('div');
       el.className = 's-group';
-      if (item.advanced) el.classList.add('adv');
       const head = document.createElement('button');
       head.type = 'button';
       head.className = 's-group-head';
@@ -191,20 +234,39 @@ export function buildSettings(container, sections, ctx) {
     },
   };
 
+  const groups = (ctx.simple || []).map((g) => ({ title: g.title, when: g.when, items: g.items.map((x) => (typeof x === 'string' ? { id: x } : x)) }));
+  let simple = groups.length > 0 && !!ctx.isSimple?.();
+  const idOf = (it) => it.id || it.key;
+  const everyItem = (list) => list.flatMap((it) => [it, ...everyItem(it.items || [])]);
+  const itemById = (id) => {
+    const it = everyItem(sections.flatMap((s) => s.items)).find((x) => idOf(x) === id);
+    if (!it) throw new Error(`Settings: no setting called "${id}"`);
+    return it;
+  };
+  const simpleEntry = (it) => idOf(it) && groups.flatMap((g) => g.items).find((x) => x.id === idOf(it));
+
   function renderItem(it) {
     const el = renderers[it.type](it);
-    if (it.when) refreshers.push(() => { el.hidden = !it.when(); });
+    const inSimple = simpleEntry(it);
+    if (it.when || inSimple) refreshers.push(() => {
+      // In Simple a row that can't be used right now is left out instead of faded.
+      const skip = simple && inSimple && ((inSimple.when && !inSimple.when()) || it.off?.());
+      el.hidden = !!skip || (!!it.when && !it.when());
+    });
     // off: shown but faded and out of reach (e.g. clock settings while the clock is small)
     if (it.off) refreshers.push(() => { const off = !!it.off(); el.classList.toggle('s-off', off); el.inert = off; });
     return el;
   }
 
   container.innerHTML = '';
+  const page = (cls) => { const el = document.createElement('div'); el.className = cls; container.append(el); return el; };
+  const simplePage = page('s-view'), fullPage = page('s-view');
+  const homes = []; // [a section's body, its rows in order]
+  const rowOf = new Map(); // id -> row
   for (const sec of sections) {
     const s = document.createElement('section');
     s.className = 's-section';
     s.dataset.id = sec.id;
-    if (sec.advanced) s.classList.add('adv');
     const head = document.createElement('button');
     head.type = 'button';
     head.className = 's-head';
@@ -215,7 +277,9 @@ export function buildSettings(container, sections, ctx) {
     body.className = 's-collapse';
     const inner = document.createElement('div');
     inner.className = 's-collapse-inner s-body';
-    sec.items.forEach((it) => inner.append(renderItem(it)));
+    const rows = sec.items.map((it) => { const el = renderItem(it); if (idOf(it)) rowOf.set(idOf(it), el); return el; });
+    inner.append(...rows);
+    homes.push([inner, rows]);
     body.append(inner);
     const setOpen = (v) => {
       s.classList.toggle('open', v);
@@ -227,13 +291,44 @@ export function buildSettings(container, sections, ctx) {
     head.addEventListener('click', () => { setOpen(!s.classList.contains('open')); ctx.setOpenSections?.([...open]); });
     if (sec.summary) refreshers.push(() => { sum.textContent = sec.summary(); });
     s.append(head, body);
-    container.append(s);
+    fullPage.append(s);
+  }
+  const simpleBodies = groups.map((g) => {
+    const s = document.createElement('section');
+    s.className = 's-section s-card';
+    const h = document.createElement('h3');
+    h.className = 's-card-title';
+    h.textContent = g.title;
+    const body = document.createElement('div');
+    body.className = 's-body';
+    s.append(h, body);
+    if (g.when) refreshers.push(() => { s.hidden = !g.when(); });
+    simplePage.append(s);
+    return [body, g.items.map((x) => {
+      if (x.type) return renderItem(x);
+      if (!rowOf.has(x.id)) throw new Error(`Simple settings: no setting called "${x.id}"`);
+      return rowOf.get(x.id);
+    })];
+  });
+  function place() {
+    for (const [body, rows] of simple ? simpleBodies : homes) body.append(...rows);
+    simplePage.hidden = !simple;
+    fullPage.hidden = simple;
   }
 
   function refreshAll() { refreshers.forEach((fn) => fn()); tidyHints(container); }
+  place();
   refreshAll();
   watchHints(container);
-  return { refresh: refreshAll };
+  return {
+    refresh: refreshAll,
+    setSimple(v) {
+      if (!groups.length || v === simple) return;
+      simple = v;
+      place();
+      refreshAll();
+    },
+  };
 }
 
 /* ---------- long hints become an ⓘ button ----------

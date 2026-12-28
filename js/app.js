@@ -1,7 +1,7 @@
 import { note } from './quiet-errors.js'; // first: keeps handled failures off chrome://extensions
 import * as store from './store.js';
 import {
-  normalizeUrl, prettyName, scanPage, resolveIcon, resolveLocalIcon,
+  isSafeUrl, normalizeUrl, prettyName, scanPage, resolveIcon, resolveLocalIcon,
   iconFromImageUrl, iconFromFile, letterTile, SOURCE_LABEL, ICON_PIPELINE,
 } from './icons.js';
 import { fetchCurrent, searchCities, currentPosition, iconSvg, describe } from './weather.js';
@@ -11,15 +11,26 @@ import { createWidgetLayer, WIDGET_TYPES, isKnownWidget } from './widgets.js';
 import { createSearch, ENGINES } from './search.js';
 import { flip, exit, measure, play, reducedMotion } from './motion.js';
 import { openNotes, NOTES_ICON } from './notes.js';
+import { openTodo, TODO_ICON } from './todo.js';
+import { adoptTodoWidgets } from './todo-store.js';
+import { TODO_KEY, cleanTodos } from './todo-core.js';
 import { setClock24 } from './timefmt.js';
 import { loadGoogleAccounts } from './google-widget.js';
 import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
 import { canUpdateInPlace, installUpdate, forgetFolder, folderName, JUST_UPDATED } from './updater.js';
+import { TABS_NAME, initTabsPanel, setPanel } from './tabs-panel.js';
+import { createTopbarEditor } from './topbar-edit.js';
+import { initPageMenu } from './page-menu.js';
+import { LATER_KEY, cleanLater } from './later.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
 
-// Built-in Notes app: a tile like any other, opening the notes overlay (newtab.html#notes).
-const NOTES_URL = new URL('newtab.html#notes', location.href).href;
-const notesApp = () => ({ id: 'notes_' + Math.random().toString(36).slice(2, 8), name: 'Notes', url: NOTES_URL, builtin: 'notes', icon: { kind: 'builtin', source: 'custom' } });
+// Built-in apps: tiles like any other, opening an overlay on this page (newtab.html#notes, #todo).
+const BUILTIN_APPS = {
+  notes: { name: 'Notes', icon: NOTES_ICON, open: () => openNotes(), url: new URL('newtab.html#notes', location.href).href },
+  todo: { name: 'To-do', icon: TODO_ICON, open: () => openTodo(), url: new URL('newtab.html#todo', location.href).href },
+};
+const isBuiltin = (a) => typeof a.builtin === 'string' && Object.hasOwn(BUILTIN_APPS, a.builtin);
+const builtinApp = (id) => ({ id: `${id}_${Math.random().toString(36).slice(2, 8)}`, name: BUILTIN_APPS[id].name, url: BUILTIN_APPS[id].url, builtin: id, icon: { kind: 'builtin', source: 'custom' } });
 import {
   listWallpapers, getWallpaper, putWallpaper, deleteWallpaper, clearWallpapers, engineInstalled, downloadEngine, removeEngine, MODEL_SIZE_MB,
 } from './wallstore.js';
@@ -36,8 +47,16 @@ const DEFAULT_SETTINGS = {
   barStyle: 'bar',     // 'bar' | 'drawer'
   barCount: 8,         // icons visible in the app bar
   barScale: 100,       // % size of the app bar and its icons
-  showAdvanced: false,
+  showAdvanced: false,     // Settings opens on Advanced (every setting) instead of Simple
   widgetsShown: true,      // top-right button shows / hides widgets
+  tabsButton: true,        // top bar: show the Tabs & saved button
+  googleApps: true,        // top bar: show the Google apps button
+  widgetsButton: true,     // top bar: show the show / hide widgets button
+  nightButton: true,       // top bar: show the night mode button
+  topAdd: false,           // the Add button sits at the top right instead of in the app bar
+  topSettings: false,      // the Settings button, likewise
+  minimalUI: false,        // hide the top bar until the mouse is over it
+  laterMenu: true,         // "Save for later" in the right-click menu on websites (background.js)
   searchOn: true,          // search bar above the bar / Keep watching
   searchEngine: 'google',  // last service used in the search bar
   watchOn: true,           // Keep watching row; off gives widgets more room
@@ -68,6 +87,23 @@ const WATCH_SERVICES = [
 ];
 const watchKey = (id) => 'watch:' + id;
 
+// The buttons at the top right, shown or hidden on the page itself (Settings → Top bar → Edit,
+// js/topbar-edit.js). To add one: the button
+// in newtab.html (.top-actions), an entry here, its `top-<id>` / `tb-no-<id>` rules in styles.css,
+// and its place in fitTopbar's list of what goes first in narrow windows.
+const TOP_BUTTONS = [
+  { id: 'tabs', button: '#tabsBtn', setting: 'tabsButton', name: TABS_NAME, hint: 'Pages saved for later, open tabs and recently closed tabs' },
+  { id: 'gapps', button: '#gappsBtn', setting: 'googleApps', name: 'Google apps', hint: 'Opens Drive, Gmail and more' },
+  { id: 'widgets', button: '#widgetsBtn', setting: 'widgetsButton', name: 'Widgets', hint: 'Shows or hides all your widgets' },
+  { id: 'night', button: '#nightBtn', setting: 'nightButton', name: 'Night mode', hint: 'Dims the wallpaper' },
+];
+
+
+// Must-haves, so they can't be removed: each sits at the top right or in the app bar (Settings → Top bar).
+const TOP_CONTROLS = [
+  { id: 'add', button: '#addBtn', setting: 'topAdd', name: 'Add' },
+  { id: 'settings', button: '#settingsBtn', setting: 'topSettings', name: 'Settings' },
+];
 
 // The clock belongs to the wallpaper on each mode. profile.wallClocks[wallpaperId] keeps
 // position (`top`), the CLOCK_KEYS, and whether the date shows. Switching pictures
@@ -105,7 +141,7 @@ function loadClock(st = state) {
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
+const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck', 'minimalUI', 'laterMenu'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -115,22 +151,32 @@ const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRememb
  */
 function normalize(st) {
   st = migrate(st);
+  // One switch used to move Add and Settings together.
+  for (const s of [st.settings, ...Object.values(st.modeSettings || {})]) {
+    if (!s || !('topControls' in s)) continue;
+    s.topAdd = s.topSettings = !!s.topControls;
+    delete s.topControls;
+  }
   st.settings = { ...DEFAULT_SETTINGS, ...st.settings };
   // "No location" used to mean "my location": keep that for anyone who already had weather on.
   if (!st.wxLocSet) {
     if (st.settings.weatherOn && !st.settings.weatherLoc) st.settings.weatherLoc = { auto: true };
     st.wxLocSet = true;
   }
-  // Notes sits in every mode once by default; after that, removing it is respected.
+  // Notes and To-do sit in every mode once by default; after that, removing them is respected.
   for (const p of st.profiles) {
     p.apps = p.apps || [];
     // A widget type this build doesn't know (a newer backup, or a hand-edited one) is ignored.
     // Known widgets stay, and boot does not throw.
     if (Array.isArray(p.widgets)) p.widgets = p.widgets.filter((w) => w && isKnownWidget(w.type));
-    if (!st.notesAdded && !p.apps.some((a) => a.builtin === 'notes')) p.apps.push(notesApp());
-    for (const a of p.apps) if (a.builtin === 'notes') a.url = NOTES_URL; // the extension's address can change
+    if (!st.notesAdded && !p.apps.some((a) => a.builtin === 'notes')) p.apps.push(builtinApp('notes'));
+    if (!st.todoAdded && !p.apps.some((a) => a.builtin === 'todo')) {
+      const notes = p.apps.findIndex((a) => a.builtin === 'notes');
+      p.apps.splice(notes < 0 ? p.apps.length : notes + 1, 0, builtinApp('todo')); // beside Notes
+    }
+    for (const a of p.apps) if (isBuiltin(a)) a.url = BUILTIN_APPS[a.builtin].url; // the extension's address can change
   }
-  st.notesAdded = true;
+  st.notesAdded = st.todoAdded = true;
   // The search bar and Keep watching show or hide per mode (from the old shared switches).
   for (const p of st.profiles) {
     if (p.showSearch === undefined) p.showSearch = st.settings.searchOn !== false;
@@ -207,6 +253,21 @@ function applyAllSettings() {
   syncAdvanced();
 }
 
+/** Add and Settings each sit in the app bar, or at the top right with Settings in the corner. */
+function placeControls() {
+  const bar = $('.dock-fixed'), top = $('.top-actions');
+  const up = TOP_CONTROLS.filter((c) => state.settings[c.setting]);
+  document.body.classList.toggle('top-controls', up.length === TOP_CONTROLS.length); // none left in the app bar
+  document.body.classList.toggle('top-control', up.length === 1);
+  for (const [home, list] of [[top, up], [bar, TOP_CONTROLS.filter((c) => !up.includes(c)).reverse()]]) {
+    const btns = list.map((c) => $(c.button));
+    const there = [...home.children].filter((el) => TOP_CONTROLS.some((c) => el.matches(c.button)));
+    if (btns.length === there.length && btns.every((b, i) => b === there[i])) continue;
+    for (const b of btns) b.className = home === top ? 'round-btn' : 'tile util';
+    home.append(...btns);
+  }
+}
+
 function applyTypeStyle() {
   const st = state.settings, root = document.documentElement.style;
   document.body.classList.toggle('no-date', st.showDate === false);
@@ -216,6 +277,9 @@ function applyTypeStyle() {
   setClock24(st.clock24); // widgets, weather and Notes follow the clock's 12/24-hour choice
   root.setProperty('--bar-scale', st.barScale / 100);
   document.body.classList.toggle('clock-mini', !!st.clockMini);
+  for (const b of TOP_BUTTONS) document.body.classList.toggle(`top-${b.id}`, st[b.setting] !== false);
+  document.body.classList.toggle('minimal', !!st.minimalUI);
+  placeControls();
   applyClockColor();
   if (typeof updateArrows === 'function') requestAnimationFrame(updateArrows);
   if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
@@ -268,7 +332,7 @@ function freshState() {
 // Older versions had "Person 1 / Person 2" profiles: turn them into Chill / Work,
 // keeping every app (anything from extra profiles goes into Work).
 function migrate(st) {
-  if (st.v >= 2 && MODES.every((m) => st.profiles.some((p) => p.id === m.id))) return st;
+  if (st.v >= 2 && st.profiles?.length) return st;
   const old = st.profiles || [];
   const chillApps = old[0]?.apps || [];
   const workApps = old.slice(1).flatMap((p) => p.apps || []);
@@ -406,14 +470,16 @@ function renderProfiles() {
 // The top bar keeps its height at any size, giving things up as the window narrows:
 // 1. the mode switch shrinks to one round button (tap to open it),
 // 2. the small clock drops the date,
-// 3. the night button goes, then 4. the widgets button, and the small clock moves to the right end.
+// 3. the top-right buttons go one by one: Tabs & saved, Google apps, night, then widgets, and with
+// the last one the small clock moves to the right end. Add and Settings, when they're up here, always stay.
 // The small clock stays centred until then.
-const TB_CLASSES = ['tb-compact', 'tb-no-date', 'tb-no-night', 'tb-no-widgets', 'tb-clock-right'];
+const TB_CLASSES = ['tb-compact', 'tb-no-date', 'tb-no-tabs', 'tb-no-gapps', 'tb-no-night', 'tb-no-widgets', 'tb-clock-right'];
 function fitTopbar() {
   const body = document.body, nav = $('#profiles'), time = $('.time');
   if (!state || !time) return;
   nav.classList.remove('open');
   body.classList.remove(...TB_CLASSES);
+  if (body.classList.contains('tb-edit')) { moveThumb(false); return; } // being edited: every button shows, and they wrap
   const W = innerWidth, pad = 26, room = 16, btn = 44, btnGap = 10;
   const mini = body.classList.contains('clock-mini');
   const navOn = !nav.hidden;
@@ -428,13 +494,14 @@ function fitTopbar() {
   };
   const withDate = mini ? span([...time.children]) : 0;
   const timeOnly = mini ? span([clockEl]) : 0;
-  const levels = mini
-    ? [[], ['tb-compact'], ['tb-compact', 'tb-no-date'], ['tb-compact', 'tb-no-date', 'tb-no-night'],
-      ['tb-compact', 'tb-no-date', 'tb-no-night', 'tb-no-widgets', 'tb-clock-right']]
-    : [[], ['tb-compact'], ['tb-compact', 'tb-no-night'], ['tb-compact', 'tb-no-night', 'tb-no-widgets']];
+  // each step gives up one more thing than the one before
+  const steps = ['tb-compact', ...(mini ? ['tb-no-date'] : []), 'tb-no-tabs', 'tb-no-gapps', 'tb-no-night', 'tb-no-widgets'];
+  const levels = [[], ...steps.map((_, i) => steps.slice(0, i + 1))];
+  if (mini) levels[levels.length - 1].push('tb-clock-right');
+  const shown = TOP_BUTTONS.filter((b) => state.settings[b.setting] !== false);
   const fits = (lv) => {
     const left = lv.includes('tb-compact') ? smallNav : fullNav;
-    const nBtn = (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1);
+    const nBtn = shown.filter((b) => !lv.includes(`tb-no-${b.id}`)).length + TOP_CONTROLS.filter((c) => state.settings[c.setting]).length;
     const right = nBtn ? nBtn * btn + (nBtn - 1) * btnGap : 0;
     if (!mini) return pad + left + room + right + pad <= W;
     const cw = lv.includes('tb-no-date') ? timeOnly : withDate;
@@ -545,7 +612,7 @@ const dock = $('#dock');
 const tip = $('#tip');
 
 function iconSrc(app) {
-  if (app.builtin === 'notes') return NOTES_ICON;
+  if (isBuiltin(app)) return BUILTIN_APPS[app.builtin].icon;
   if (!app.icon) return iconCache.get(app.id) || letterTile(app.name);
   if (app.icon.kind === 'remote') return app.icon.url;
   return iconCache.get(app.id) || letterTile(app.name);
@@ -652,7 +719,7 @@ async function renderDock() {
   if (!apps.length) {
     const e = document.createElement('div');
     e.className = 'empty';
-    e.innerHTML = 'No apps yet. Press <b>+</b> to add some';
+    e.innerHTML = 'No apps yet. Press <b>Add</b> to add some';
     track.append(e);
   }
   for (const app of drawerMode ? apps.slice(0, barCount) : apps) track.append(tileFor(app));
@@ -761,7 +828,7 @@ dock.addEventListener('pointerout', (e) => { if (!e.relatedTarget || !dock.conta
 dock.addEventListener('focusin', (e) => {
   const t = e.target.closest('.tile');
   if (!t) return;
-  if (barTile(t)) showTip(t); else hideTip();
+  if (barTile(t) && t.matches(':focus-visible')) showTip(t); else hideTip(); // not when closing Settings by mouse hands focus back
   t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 });
 dock.addEventListener('focusout', hideTip);
@@ -776,7 +843,7 @@ document.addEventListener('pointerdown', (e) => {
 
 function allTiles() { return [...dock.querySelectorAll('.tile')].filter((t) => !t.closest('[inert]')); }
 document.addEventListener('keydown', (e) => {
-  if (document.querySelector('dialog[open]') || !$('#menu').hidden || !$('#engineOverlay').hidden) return;
+  if (document.querySelector('dialog[open], .menu:not([hidden])') || !$('#engineOverlay').hidden) return;
   if (e.target.matches('input, textarea')) return;
   const open = dock.classList.contains('open');
   if (e.key === 'Escape' && open) { setDrawer(false); $('#drawerBtn')?.focus(); return; }
@@ -850,6 +917,20 @@ dock.addEventListener('dragend', () => {
 
 const menu = $('#menu');
 let menuApp = null;
+const otherModes = () => (modesOn() ? state.profiles.filter((p) => p.id !== state.activeProfile).map((p) => ({ id: p.id, name: p.name })) : []);
+function menuItem(act, text, mode) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.setAttribute('role', 'menuitem');
+  b.dataset.act = act; b.textContent = text;
+  if (mode) b.dataset.mode = mode;
+  return b;
+}
+// Fill the menu's "Move to" spot. `only` hides everything else, so the list of modes takes the menu's place.
+function showMenuModes(items, only = false) {
+  const box = $('#menuModes');
+  box.replaceChildren(...items);
+  for (const el of menu.children) if (el !== box) el.hidden = only;
+}
 dock.addEventListener('contextmenu', (e) => {
   const t = e.target.closest('.tile[data-id]');
   if (!t) return;
@@ -859,8 +940,9 @@ dock.addEventListener('contextmenu', (e) => {
   const idx = apps.indexOf(menuApp);
   menu.querySelector('[data-act="left"]').disabled = idx === 0;
   menu.querySelector('[data-act="right"]').disabled = idx === apps.length - 1;
-  const other = state.profiles.find((p) => p.id !== state.activeProfile);
-  menu.querySelector('[data-act="swap-mode"]').textContent = `Move to ${other.name}`;
+  // Other modes: "Move to Work" when there's one, "Move to…" (then pick) when there are several.
+  const others = otherModes();
+  showMenuModes(others.length > 1 ? [menuItem('move-to', 'Move to…')] : others.map((m) => menuItem('swap-mode', `Move to ${m.name}`, m.id)));
   menu.hidden = false;
   const { innerWidth: W, innerHeight: H } = window;
   const mw = menu.offsetWidth, mh = menu.offsetHeight;
@@ -874,8 +956,20 @@ document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.cont
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) closeMenu(); });
 window.addEventListener('blur', closeMenu);
 menu.addEventListener('click', async (e) => {
-  const act = e.target.closest('button')?.dataset.act;
+  const button = e.target.closest('button');
+  const act = button?.dataset.act;
   if (!act || !menuApp) return;
+  if (act === 'move-to') {
+    // Swap the menu for the list of modes, in place. This menu sits above the pointer, so its bottom edge stays put.
+    const bottom = menu.getBoundingClientRect().bottom;
+    const title = document.createElement('div');
+    title.className = 'ctx-title'; title.textContent = 'Move to';
+    showMenuModes([title, ...otherModes().map((m) => menuItem('swap-mode', m.name, m.id))], true);
+    const mh = menu.offsetHeight;
+    menu.style.top = Math.max(8, Math.min(bottom - mh, window.innerHeight - mh - 8)) + 'px';
+    menu.querySelector('[data-act="swap-mode"]')?.focus();
+    return;
+  }
   closeMenu();
   const apps = profile().apps;
   const i = apps.indexOf(menuApp);
@@ -899,7 +993,8 @@ menu.addEventListener('click', async (e) => {
       break;
     }
     case 'swap-mode': {
-      const other = state.profiles.find((p) => p.id !== state.activeProfile);
+      const other = state.profiles.find((p) => p.id === button.dataset.mode && p.id !== state.activeProfile);
+      if (i < 0 || !other) break;
       apps.splice(i, 1);
       other.apps.push(menuApp);
       save(); renderDock();
@@ -1055,7 +1150,7 @@ $('#appForm').addEventListener('submit', async (e) => {
   const tile = track.querySelector(`[data-id="${app.id}"]`);
   tile?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
 });
-/* ============================ + menu (apps / widgets) ============================ */
+/* ============================ Add menu (apps / widgets) ============================ */
 
 // Popular picks. Chill leans to watching and social, Work to tools.
 const POPULAR = {
@@ -1293,7 +1388,7 @@ async function renderPopular({ fan = false } = {}) {
   const cache = await loadPopIcons();
   const grid = $('#popGrid');
   grid.innerHTML = '';
-  grid.append(notesPopItem());
+  grid.append(...Object.keys(BUILTIN_APPS).map(builtinPopItem));
   for (const [name, url] of POPULAR[popSet]) {
     const host = hostOf(url);
     const mine = have.get(host);
@@ -1355,21 +1450,22 @@ function popAnim(b, added) {
   { duration: added ? 420 : 300, easing: 'cubic-bezier(.3,1.4,.5,1)' });
 }
 
-// "Notes" in the add sheet: ticked when it's on the bar; tap to add it back or take it off.
-function notesPopItem() {
+// "Notes" and "To-do" in the add sheet: ticked when on the bar; tap to add one back or take it off.
+function builtinPopItem(id) {
+  const { name, icon } = BUILTIN_APPS[id];
   const b = document.createElement('button');
   b.type = 'button';
   const sync = () => {
-    const on = profile().apps.some((a) => a.builtin === 'notes');
+    const on = profile().apps.some((a) => a.builtin === id);
     b.className = 'pop-item builtin' + (on ? ' added' : '');
-    b.title = on ? 'Remove Notes from your bar' : 'Add Notes';
+    b.title = on ? `Remove ${name} from your bar` : `Add ${name}`;
     b.setAttribute('aria-pressed', String(on));
   };
-  b.innerHTML = `<span class="pop-icon full"><img alt="" src="${NOTES_ICON}"></span><span class="pop-name">Notes</span><span class="pop-tick" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>`;
+  b.innerHTML = `<span class="pop-icon full"><img alt="" src="${icon}"></span><span class="pop-name">${name}</span><span class="pop-tick" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>`;
   b.addEventListener('click', async () => {
     const apps = profile().apps;
-    const i = apps.findIndex((a) => a.builtin === 'notes');
-    if (i >= 0) apps.splice(i, 1); else apps.push(notesApp());
+    const i = apps.findIndex((a) => a.builtin === id);
+    if (i >= 0) apps.splice(i, 1); else apps.push(builtinApp(id));
     popAnim(b, i < 0);
     sync();
     save();
@@ -1409,12 +1505,18 @@ const ICON = {
   wallpaper: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18l6-8 4 5 2.5-3L21 18z"/><circle cx="16.5" cy="7" r="1.6"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l4.5 4.5"/></svg>',
+  topbar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18"/><path d="M14 7h.01M17.5 7h.01" stroke-width="2.4" stroke-linecap="round"/></svg>',
   bar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="14" width="18" height="6" rx="2.5"/><rect x="5" y="4" width="5" height="5" rx="1.5"/><rect x="14" y="4" width="5" height="5" rx="1.5"/></svg>',
-  watch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M10 9l4 2-4 2z" fill="currentColor"/><path d="M8 20h8" stroke-linecap="round"/></svg>',
   weather: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8.5" cy="8" r="3"/><path d="M8.5 2.5v1M3 8h1M4.6 4.1l.7.7"/><path d="M8 19h9.5a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.6 1.2A2.9 2.9 0 0 0 8 19z"/></svg>',
   modes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="16" cy="12" r="3" fill="currentColor"/></svg>',
-  about: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".6" fill="currentColor"/></svg>',
   data: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6M5 12v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-6"/></svg>',
+  watch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M10 9l4 2-4 2z" fill="currentColor"/><path d="M8 20h8"/></svg>',
+  date: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3v3.5M15.5 3v3.5"/></svg>',
+  apps: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><path d="M16.75 13.5v6.5M13.5 16.75H20"/></svg>',
+  typing: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7V5h14v2M12 5v14M9.5 19h5"/></svg>',
+  keys: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 10h.01M10.3 10h.01M13.7 10h.01M17 10h.01M8.5 14h7"/></svg>',
+  remember: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5L4.5 8.7M4.5 4.5v4.2h4.2"/><path d="M12 8.5V12l2.5 1.5"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M10.3 8.9l4.9 3.1-4.9 3.1z" fill="currentColor"/></svg>',
 };
 const pct = (v) => `${v}%`;
 const typeSlider = (key, label, min, max, step, format) => ({
@@ -1422,6 +1524,7 @@ const typeSlider = (key, label, min, max, step, format) => ({
 });
 
 // ---- The settings, by section. Add new settings here. ----
+// Advanced shows all of them, in these sections. Simple shows only the ones listed in SIMPLE below.
 const SETTINGS = [
   {
     id: 'wallpaper',
@@ -1430,9 +1533,9 @@ const SETTINGS = [
     summary: () => `${modesOn() ? profile().name + ': ' : ''}${currentWallRec?.name || BUILTINS[profile().wallpaper]?.name || 'Mountains'}${state.settings.wallBlur ? ' · blurred' : ''}`,
     items: [
       {
-        type: 'custom',
+        type: 'custom', id: 'wallGrid',
         render: (el) => { el.innerHTML = '<div class="s-hint wall-for" id="wallFor"></div><div class="wall-grid" id="wallGrid"></div>'; },
-        refresh: () => { $('#wallFor').textContent = modesOn() ? `Wallpaper for ${profile().name} mode` : 'Wallpaper'; renderWallGrid(); },
+        refresh: () => { $('#wallFor').textContent = modesOn() ? `For ${profile().name} mode` : ''; renderWallGrid(); },
       },
       {
         type: 'custom',
@@ -1449,7 +1552,7 @@ const SETTINGS = [
         },
         refresh: () => renderEngineRow(),
       },
-      { type: 'slider', key: 'wallBlur', label: 'Wallpaper blur', advanced: true, min: 0, max: 20, step: 1, format: (v) => (+v ? String(v) : 'Off'), onChange: () => applyTypeStyle() },
+      { type: 'slider', key: 'wallBlur', label: 'Blur', min: 0, max: 20, step: 1, format: (v) => (+v ? String(v) : 'Off'), onChange: () => applyTypeStyle() },
     ],
   },
   {
@@ -1458,32 +1561,36 @@ const SETTINGS = [
     icon: ICON.clock,
     summary: () => (state.settings.clockMini ? 'Small, in the top bar' : `At ${currentClockTop()}% · ${state.settings.clockScale}% size`) + ` · ${state.settings.clock24 ? '24' : '12'}-hour`,
     items: [
-      // Everyday: Position, Size, 24-hour time. Advanced adds Weight, Fade, Colour and the rest.
       {
-        type: 'slider', label: 'Position', hint: 'Saved with this wallpaper, along with the rest of the clock', min: 2, max: 40, step: 0.5, format: pct,
+        type: 'segment', key: 'clockMini', label: 'Style',
+        options: [{ value: false, label: 'Large' }, { value: true, label: 'Small' }],
+        onChange: () => applyTypeStyle(),
+      },
+      {
+        type: 'slider', id: 'clockTop', label: 'Position', hint: 'Saved with this wallpaper, along with the rest of the clock', min: 2, max: 40, step: 0.5, format: pct,
         get: currentClockTop, set: setClockTop, off: () => !!state.settings.clockMini,
       },
       { ...typeSlider('clockScale', 'Size', 50, 150, 1, pct), off: () => !!state.settings.clockMini },
-      { ...typeSlider('clockWeight', 'Weight', 200, 700, 1), advanced: true, off: () => !!state.settings.clockMini },
+      { type: 'custom', render: renderClockColors, refresh: (el) => { if (!el.contains(document.activeElement)) renderClockColors(el); } },
       {
-        type: 'slider', label: 'Fade', hint: 'Fades out toward the bottom, into the scene', advanced: true, min: 0, max: 100, step: 5, format: (v) => (+v ? v + '%' : 'Off'),
-        get: () => state.settings.clockFade ?? 0, set: (v) => { state.settings.clockFade = +v; applyClockColor(); save(); },
-        off: () => !!state.settings.clockMini,
-      },
-      { type: 'custom', advanced: true, render: renderClockColors, refresh: (el) => { if (!el.contains(document.activeElement)) renderClockColors(el); } },
-      {
-        type: 'toggle', key: 'clock24', label: '24-hour time',
-        hint: () => (state.settings.clock24 ? 'Like 15:45, here and in widgets and weather' : 'Off: 12-hour, like 3:45 pm, everywhere'),
+        type: 'segment', key: 'clock24', label: 'Time',
+        options: [{ value: false, label: '12-hour' }, { value: true, label: '24-hour' }],
         onChange: (v) => { setClock24(v); lastMinute = ''; widgets.reset(); },
       },
       {
-        type: 'toggle', label: 'Show date', advanced: true, hint: 'The day and date above the time',
+        type: 'toggle', id: 'showDate', label: 'Show date',
         get: () => state.settings.showDate !== false, set: (v) => { state.settings.showDate = v; save(); }, onChange: () => applyTypeStyle(),
       },
       {
-        type: 'toggle', key: 'clockMini', label: 'Small, in the top bar', advanced: true,
-        hint: 'In line with the mode switch',
-        onChange: () => { applyTypeStyle(); settingsUI.refresh(); },
+        type: 'group', label: 'Weight and fade',
+        items: [
+          { ...typeSlider('clockWeight', 'Weight', 200, 700, 1), off: () => !!state.settings.clockMini },
+          {
+            type: 'slider', label: 'Fade', hint: 'Fades out toward the bottom, into the scene', min: 0, max: 100, step: 5, format: (v) => (+v ? v + '%' : 'Off'),
+            get: () => state.settings.clockFade ?? 0, set: (v) => { state.settings.clockFade = +v; applyClockColor(); save(); },
+            off: () => !!state.settings.clockMini,
+          },
+        ],
       },
       { type: 'buttons', buttons: [{ label: 'Reset clock', onClick: resetClock }] },
     ],
@@ -1495,14 +1602,14 @@ const SETTINGS = [
     summary: () => (!searchShown() ? (modesOn() ? `Off in ${profile().name}` : 'Off') : `${(ENGINES.find((e) => e.id === state.settings.searchEngine) || ENGINES[0]).name}${state.settings.searchApps === false ? '' : ' · finds your apps too'}`),
     items: [
       {
-        type: 'toggle', label: 'Show search bar',
-        hint: () => (modesOn() ? `Just for ${profile().name} mode` : ''),
+        type: 'toggle', id: 'showSearch', label: 'Show search',
+        hint: () => (modesOn() ? `For ${profile().name} mode` : ''),
         get: () => searchShown(), set: (v) => { profile().showSearch = v; save(); },
         onChange: () => applySearchOn(),
       },
       {
-        type: 'custom', when: () => searchShown(),
-        render: (el) => { el.innerHTML = '<div class="s-label"><div class="s-title">Search with</div><div class="s-hint">You can also pick it in the search bar</div></div><select class="s-select" id="engineSelect"></select>'; el.querySelector('select').addEventListener('change', (e) => { state.settings.searchEngine = e.target.value; save(); searchUI.refresh(); settingsUI.refresh(); }); },
+        type: 'custom', id: 'searchWith', when: () => searchShown(),
+        render: (el) => { el.innerHTML = '<div class="s-label"><div class="s-title">Search with</div></div><select class="s-select" id="engineSelect"></select>'; el.querySelector('select').addEventListener('change', (e) => { state.settings.searchEngine = e.target.value; save(); searchUI.refresh(); settingsUI.refresh(); }); },
         refresh: () => {
           const sel = $('#engineSelect');
           if (!sel.options.length) for (const e of ENGINES) sel.add(new Option(e.name, e.id));
@@ -1510,29 +1617,67 @@ const SETTINGS = [
         },
       },
       {
-        type: 'toggle', label: 'Remember last service', advanced: true, when: () => searchShown(),
-        hint: () => (state.settings.searchRemember === false ? 'Each new tab starts with the service above' : 'The one you pick in the search bar becomes the default'),
-        get: () => state.settings.searchRemember !== false, set: (v) => { state.settings.searchRemember = v; save(); },
-      },
-      {
-        type: 'toggle', label: 'Find my apps', advanced: true, when: () => searchShown(),
-        hint: 'Show your apps that match as you type',
-        get: () => state.settings.searchApps !== false, set: (v) => { state.settings.searchApps = v; save(); }, onChange: () => searchUI.refresh(),
-      },
-      {
-        type: 'segment', label: 'Open in', advanced: true, when: () => searchShown(),
+        type: 'segment', id: 'searchOpenIn', label: 'Open in', when: () => searchShown(),
         options: [{ value: false, label: 'Same tab' }, { value: true, label: 'New tab' }],
         get: () => !!state.settings.searchNewTab, set: (v) => { state.settings.searchNewTab = v; save(); },
       },
       {
-        type: 'toggle', label: 'Start typing anywhere', advanced: true, when: () => searchShown(),
-        hint: 'Typing on the page jumps into search. / always works',
-        get: () => state.settings.searchAnywhere !== false, set: (v) => { state.settings.searchAnywhere = v; save(); },
+        type: 'picker', label: 'Extras', when: () => searchShown(),
+        options: [
+          {
+            label: 'Find my apps', icon: ICON.apps, hint: 'Shows your apps that match as you type',
+            get: () => state.settings.searchApps !== false, set: (v) => { state.settings.searchApps = v; save(); }, onChange: () => searchUI.refresh(),
+          },
+          {
+            label: 'Type anywhere', icon: ICON.typing, hint: 'Typing on the page jumps into search. / always works',
+            get: () => state.settings.searchAnywhere !== false, set: (v) => { state.settings.searchAnywhere = v; save(); },
+          },
+          {
+            label: 'Remember last', icon: ICON.remember, hint: 'The service you pick in the search bar is used next time too',
+            get: () => state.settings.searchRemember !== false, set: (v) => { state.settings.searchRemember = v; save(); },
+          },
+          {
+            label: 'Keyboard hints', icon: ICON.keys, hint: 'The Enter / Shift + Enter line under the search bar',
+            get: () => state.settings.searchHints !== false, set: (v) => { state.settings.searchHints = v; save(); }, onChange: () => searchUI.refresh(),
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'topbar',
+    title: 'Top bar',
+    icon: ICON.topbar,
+    summary: () => topShown().map((b) => b.name).concat(state.settings.minimalUI ? 'Minimal look' : []).join(', ') || 'No buttons',
+    items: [
+      {
+        type: 'buttons', id: 'topButtons', label: 'Buttons',
+        hint: () => TOP_BUTTONS.filter((b) => state.settings[b.setting]).map((b) => b.name).join(', ') || 'None',
+        buttons: [{ label: 'Edit', onClick: () => { closeSettings(); topbarEditor.open(); } }],
+      },
+      ...TOP_CONTROLS.map((c) => ({
+        type: 'segment', key: c.setting, label: `${c.name} button`,
+        options: [{ value: false, label: 'App bar' }, { value: true, label: 'Top bar' }],
+        onChange: () => topChanged(),
+      })),
+      // With its button hidden, what the button does is still reachable here.
+      {
+        type: 'picker', id: 'hiddenButtons', label: 'Hidden buttons',
+        when: () => TOP_BUTTONS.some((b) => b.id !== 'gapps' && state.settings[b.setting] === false),
+        options: [
+          { key: 'widgetsShown', label: 'Widgets', icon: ICON.widgets, hint: 'Shows or hides all your widgets', when: () => state.settings.widgetsButton === false, onChange: () => applyWidgetsShown() },
+          { key: 'night', label: 'Night mode', icon: () => $('#nightBtn').innerHTML, hint: 'Dims the wallpaper', when: () => state.settings.nightButton === false, onChange: () => applyNight() },
+          { label: `Open ${TABS_NAME}`, icon: () => $('#tabsBtn').innerHTML, when: () => state.settings.tabsButton === false, action: () => { closeSettings(); setPanel(true); } },
+        ],
       },
       {
-        type: 'toggle', label: 'Keyboard hints', advanced: true, when: () => searchShown(),
-        hint: 'The Enter / Shift + Enter line under the search bar',
-        get: () => state.settings.searchHints !== false, set: (v) => { state.settings.searchHints = v; save(); }, onChange: () => searchUI.refresh(),
+        type: 'toggle', key: 'minimalUI', label: 'Minimal look',
+        hint: 'Hides the top bar until you point at it',
+        onChange: () => { applyTypeStyle(); settingsUI.refresh(); },
+      },
+      {
+        type: 'toggle', key: 'laterMenu', label: 'Right-click to save pages',
+        hint: `On any website. They go to ${TABS_NAME}`,
       },
     ],
   },
@@ -1540,69 +1685,66 @@ const SETTINGS = [
     id: 'appbar',
     title: 'App bar',
     icon: ICON.bar,
-    summary: () => `${state.settings.barStyle === 'drawer' ? 'Drawer' : 'Bar'} · ${state.settings.barCount} icons · ${state.settings.barScale}% size`,
+    summary: () => `${state.settings.barStyle === 'drawer' ? 'Drawer' : 'Bar'} · ${state.settings.barCount} apps · ${state.settings.barScale}% size`,
     items: [
       {
         type: 'segment', key: 'barStyle', label: 'Style',
-        hint: () => (state.settings.barStyle === 'drawer' ? 'First apps in the bar, the arrow opens the rest' : 'Scrolls sideways when apps don’t fit'),
+        hint: () => (state.settings.barStyle === 'drawer' ? 'The arrow opens the rest' : 'Scroll sideways for more'),
         options: [{ value: 'bar', label: 'Bar' }, { value: 'drawer', label: 'Drawer' }],
         onChange: () => renderDock(),
       },
-      { type: 'slider', key: 'barScale', label: 'Bar size', min: 70, max: 150, step: 1, format: pct, onChange: () => applyTypeStyle() },
-      { type: 'slider', key: 'barCount', label: 'Icons shown', min: 3, max: 16, step: 1, advanced: true, onChange: () => renderDock() },
+      { type: 'slider', key: 'barCount', label: 'Apps shown', min: 3, max: 16, step: 1, onChange: () => renderDock() },
+      { type: 'slider', key: 'barScale', label: 'Size', min: 70, max: 150, step: 1, format: pct, onChange: () => applyTypeStyle() },
       {
-        type: 'toggle', key: 'appsNewTab', label: 'Open apps in a new tab', advanced: true,
-        hint: 'Keeps this page open behind them', onChange: () => renderDock(),
+        type: 'segment', id: 'appsOpenIn', label: 'Open in',
+        options: [{ value: false, label: 'Same tab' }, { value: true, label: 'New tab' }],
+        get: () => !!state.settings.appsNewTab, set: (v) => { state.settings.appsNewTab = v; save(); }, onChange: () => renderDock(),
       },
       {
-        type: 'text', key: 'brandfetchId', label: 'Brandfetch client ID', advanced: true,
-        placeholder: 'Optional',
-        hint: 'Extra icon source. Free ID at developers.brandfetch.com',
-        onChange: () => {
-          for (const p of state.profiles) for (const a of p.apps) { delete a.bfTriedAt; delete a.bfMissAt; }
-          renderDock();
-        },
-      },
-      {
-        type: 'buttons', label: 'App icons', hint: 'Look up every icon in this mode again', advanced: true,
-        buttons: [{
-          label: 'Refresh icons',
-          onClick: (btn) => {
-            for (const a of profile().apps) { if (a.icon?.source === 'custom') continue; delete a.bfMissAt; queueIcon(a); }
-            btn.textContent = 'Refreshing…';
-            setTimeout(() => { btn.textContent = 'Refresh icons'; }, 1500);
+        type: 'group', label: 'App icons',
+        items: [
+          {
+            type: 'text', key: 'brandfetchId', label: 'Brandfetch client ID',
+            placeholder: 'Optional',
+            hint: 'Extra icon source. Free ID at developers.brandfetch.com',
+            onChange: () => {
+              for (const p of state.profiles) for (const a of p.apps) { delete a.bfTriedAt; delete a.bfMissAt; }
+              renderDock();
+            },
           },
-        }],
+          {
+            type: 'buttons', label: 'Refresh', hint: 'Find every icon again',
+            buttons: [{
+              label: 'Refresh icons',
+              onClick: (btn) => {
+                for (const a of profile().apps) { if (a.icon?.source === 'custom') continue; delete a.bfMissAt; queueIcon(a); }
+                btn.textContent = 'Refreshing…';
+                setTimeout(() => { btn.textContent = 'Refresh icons'; }, 1500);
+              },
+            }],
+          },
+        ],
       },
     ],
   },
   {
     id: 'widgets',
-    title: 'Widgets',
+    title: 'Widgets and Keep watching',
     icon: ICON.widgets,
-    advanced: true,
-    summary: () => (state.settings.widgetsFree ? 'Move freely' : 'Snap to grid'),
-    items: [
-      {
-        type: 'toggle', key: 'widgetsFree', label: 'Move widgets freely',
-        hint: () => (state.settings.widgetsFree ? 'Widgets stay exactly where you drop them' : 'Widgets snap to an invisible grid that shows while you move them'),
-        onChange: () => widgets.render(),
-      },
-    ],
-  },
-  {
-    id: 'watching',
-    title: 'Keep watching',
-    icon: ICON.watch,
     summary: () => {
-      if (!watchShown()) return modesOn() ? `Off in ${profile().name}` : 'Off';
+      if (!watchShown()) return modesOn() ? `Keep watching off in ${profile().name}` : 'Keep watching off';
       const on = WATCH_SERVICES.filter((svc) => state.settings[svc.setting] !== false).map((svc) => svc.name);
-      return on.length ? on.join(', ') : 'Off';
+      return on.length ? on.join(', ') : 'Keep watching off';
     },
     items: [
       {
-        type: 'toggle', label: 'Show Keep watching',
-        hint: () => (modesOn() ? `Just for ${profile().name} mode` : 'Pick up shows where you left off'),
+        type: 'segment', id: 'widgetsPlace', label: 'Place widgets',
+        options: [{ value: false, label: 'On a grid' }, { value: true, label: 'Freely' }],
+        get: () => !!state.settings.widgetsFree, set: (v) => { state.settings.widgetsFree = v; save(); }, onChange: () => widgets.render(),
+      },
+      {
+        type: 'toggle', id: 'showWatch', label: 'Show Keep watching',
+        hint: () => (modesOn() ? `For ${profile().name} mode` : 'Pick up shows where you left off'),
         get: () => watchShown(),
         set: (v) => {
           // Keep watching takes room from the bottom of the widget area: refuse while widgets fill it.
@@ -1614,15 +1756,19 @@ const SETTINGS = [
         },
         onChange: () => renderContinue(),
       },
-    ].concat(WATCH_SERVICES.map((svc) => ({
-      type: 'toggle', key: svc.setting, label: svc.name, advanced: true, when: () => watchShown(),
-      hint: {
-        prime: 'Your last show with time left',
-        netflix: 'Artwork appears once you’ve browsed Netflix in this browser',
-        hotstar: 'Best effort: JioHotstar’s pages change often',
-      }[svc.id],
-      onChange: async (on) => { if (!on) await store.remove(watchKey(svc.id)); renderContinue(); },
-    }))),
+      {
+        type: 'picker', label: 'Keep watching from', when: () => watchShown(),
+        options: WATCH_SERVICES.map((svc) => ({
+          key: svc.setting, label: svc.name, icon: ICON.play, color: svc.color,
+          hint: {
+            prime: 'Your last show with time left',
+            netflix: 'Artwork appears once you’ve browsed Netflix in this browser',
+            hotstar: 'Best effort: JioHotstar’s pages change often',
+          }[svc.id],
+          onChange: async (on) => { if (!on) await store.remove(watchKey(svc.id)); renderContinue(); },
+        })),
+      },
+    ],
   },
   {
     id: 'weather',
@@ -1638,7 +1784,7 @@ const SETTINGS = [
         options: [{ value: 'celsius', label: '°C' }, { value: 'fahrenheit', label: '°F' }],
         onChange: () => refreshWeather(true),
       },
-      { type: 'custom', render: renderLocationRow, refresh: refreshLocationRow },
+      { type: 'custom', id: 'weatherLoc', render: renderLocationRow, refresh: refreshLocationRow },
     ],
   },
   {
@@ -1652,18 +1798,18 @@ const SETTINGS = [
     },
     items: [
       {
-        type: 'toggle', key: 'modesOn', label: 'Mode switcher',
-        hint: () => (modesOn() ? 'Switch between Chill, Work and any extra modes from the top left' : `Off: one mode, using your ${profile().name} apps and wallpaper`),
+        type: 'toggle', key: 'modesOn', label: 'Modes',
+        hint: () => (modesOn() ? 'Switch between them at the top left' : `Only ${profile().name}`),
         onChange: () => { renderProfiles(); syncAdvanced(); renderContinue(); applyWallpaper(); },
       },
       {
-        type: 'custom', advanced: true, when: modesOn,
-        render: (el) => { el.innerHTML = '<div class="s-label"><div class="s-title">Extra modes</div><div class="s-hint">Up to 5 modes in total, each with its own apps, wallpaper and widgets</div></div><div class="mode-list" id="modeList"></div>'; },
+        type: 'custom', when: modesOn,
+        render: (el) => { el.innerHTML = '<div class="s-label"><div class="s-title">Extra modes</div><div class="s-hint">Up to 5, each with its own apps, wallpaper and widgets</div></div><div class="mode-list" id="modeList"></div>'; },
         refresh: renderModeList,
       },
       {
-        type: 'toggle', label: 'Separate setups', advanced: true, when: modesOn,
-        hint: 'Each mode keeps its own app bar, weather and night mode. Wallpapers and the clock are always separate.',
+        type: 'toggle', label: 'Separate setups', when: modesOn,
+        hint: 'Each mode keeps its own settings',
         get: () => !!state.settings.splitModes,
         set: (v) => { setSplitModes(v); syncAdvanced(); },
       },
@@ -1671,10 +1817,9 @@ const SETTINGS = [
   },
   {
     id: 'data',
-    title: 'Backup',
+    title: 'Backup and updates',
     icon: ICON.data,
-    advanced: true,
-    summary: () => 'Save or restore your apps and settings',
+    summary: () => `BetterTab ${appVersion}${updateFound ? ` · ${updateFound.version} is out` : ''}`,
     items: [
       {
         type: 'buttons', label: 'Backup file', hint: 'Apps, modes and settings (not wallpapers)',
@@ -1684,20 +1829,8 @@ const SETTINGS = [
         ],
       },
       {
-        type: 'buttons', label: 'Start over', hint: 'Apps, modes, widgets, notes, wallpapers and settings',
-        buttons: [{ label: 'Reset everything', kind: 'danger-ghost', onClick: resetEverything }],
-      },
-    ],
-  },
-  {
-    id: 'about',
-    title: 'About',
-    icon: ICON.about,
-    summary: () => `BetterTab ${appVersion}${updateFound ? ` · ${updateFound.version} is out` : ''}`,
-    items: [
-      {
-        type: 'toggle', key: 'updateCheck', label: 'Tell me about new versions',
-        hint: 'Checks GitHub once a day and shows a small notice',
+        type: 'toggle', key: 'updateCheck', label: 'Update alerts',
+        hint: 'Checks GitHub once a day',
         onChange: (v) => { if (v) showUpdate(); else hideUpdate(); },
       },
       {
@@ -1728,11 +1861,56 @@ const SETTINGS = [
           { label: 'Forget folder', onClick: async () => { await forgetFolder(); updateFolder = ''; settingsUI.refresh(); } },
         ],
       },
+      {
+        type: 'buttons', label: 'Start over', hint: 'Apps, modes, widgets, notes, tasks, wallpapers and settings',
+        buttons: [{ label: 'Reset everything', kind: 'danger-ghost', onClick: resetEverything }],
+      },
     ],
   },
 ];
 
-let settingsUI = { refresh() {} };
+// ---- Simple: the everyday settings, on one page with nothing to open ----
+// Each entry is a setting's `id` (or its `key`) from SETTINGS above, which is the same row in both
+// views, or a row of its own that only Simple has. `when` on a section or an entry hides it in Simple only.
+const SIMPLE = [
+  { title: 'Wallpaper', items: ['wallGrid'] },
+  {
+    title: 'Show on your page',
+    items: [{
+      type: 'picker',
+      // `use`: the switch it stands for, from SETTINGS
+      options: [
+        { use: 'showDate', label: 'Date', icon: ICON.date },
+        { use: 'weatherOn', label: 'Weather', icon: ICON.weather },
+        { use: 'showSearch', label: 'Search', icon: ICON.search },
+        { key: 'widgetsShown', label: 'Widgets', icon: ICON.widgets, onChange: () => applyWidgetsShown() },
+        { use: 'showWatch', label: 'Keep watching', icon: ICON.watch },
+        { use: 'modesOn', label: 'Modes', icon: ICON.modes },
+      ],
+    }],
+  },
+  { title: 'Weather', when: () => state.settings.weatherOn, items: ['weatherLoc', 'weatherUnit'] },
+  { title: 'App bar', items: ['barCount', 'barScale', 'barStyle', 'appsOpenIn'] },
+  { title: 'Clock', items: ['clockMini', 'clockScale', 'clockTop', 'clock24'] },
+  { title: 'Top bar', items: ['topButtons', 'hiddenButtons', 'topAdd', 'topSettings', 'minimalUI'] },
+  { title: 'Search', when: () => searchShown(), items: ['searchWith', 'searchOpenIn'] },
+];
+
+let settingsUI = { refresh() {}, setSimple() {} };
+
+const topShown = () => [...TOP_BUTTONS, ...TOP_CONTROLS].filter((b) => state.settings[b.setting]);
+/** Show what's in the top bar now; the app bar glides if Add or Settings moved in or out of it. */
+function topChanged() {
+  const fromW = dock.getBoundingClientRect().width;
+  applyTypeStyle();
+  glideDockWidth(fromW);
+}
+const topbarEditor = createTopbarEditor({
+  items: TOP_BUTTONS,
+  isOn: (b) => !!state.settings[b.setting],
+  set: (b, on) => { state.settings[b.setting] = on; save(); topChanged(); settingsUI.refresh(); },
+  onToggle: () => fitTopbar(),
+});
 
 function setClockTop(v) {
   applyClockTop(v);
@@ -1745,7 +1923,7 @@ function setClockTop(v) {
 /** Settings → Clock → Reset: everything in the section back to how it starts, for this mode.
     Position and fade go back to what the current wallpaper comes with. */
 async function resetClock() {
-  if (!(await uiConfirm({ title: 'Reset the clock?', message: 'Position, size, weight, fade, colour, 24-hour time, date and small clock go back to how they started.', confirmLabel: 'Reset' }))) return;
+  if (!(await uiConfirm({ title: 'Reset the clock?', message: 'Position, size, weight, fade, colour, 12 or 24-hour time, date and small clock go back to how they started.', confirmLabel: 'Reset' }))) return;
   const st = state.settings, p = profile();
   const id = wallKey(p);
   for (const k of ['clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockMini', 'clock24']) st[k] = DEFAULT_SETTINGS[k];
@@ -1760,7 +1938,7 @@ async function resetClock() {
 
 async function exportBackup() {
   const all = await store.getAll();
-  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd|github):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
+  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd|github|watch):/.test(k) || k === POP_KEY) delete all[k]; // sign-ins, caches and watch history stay on this computer
   // The Events widget's calendar link is a secret address (anyone with it can read the calendar):
   // it stays on this computer too. After a restore, the widget asks to connect again.
   // A GitHub token belongs in github:auth, never on the widget. Drop it if one was ever saved there.
@@ -1780,7 +1958,7 @@ async function exportBackup() {
 async function resetEverything() {
   if (!(await uiConfirm({
     title: 'Reset everything?',
-    message: 'BetterTab goes back to brand new. Apps, modes, widgets, notes, wallpapers and settings are removed. This can’t be undone.',
+    message: 'BetterTab goes back to brand new. Apps, modes, widgets, notes, tasks, saved pages, wallpapers and settings are removed. This can’t be undone.',
     confirmLabel: 'Reset everything',
     danger: true,
   }))) return;
@@ -1792,8 +1970,8 @@ async function resetEverything() {
   location.reload();
 }
 /**
- * What a backup may restore, checked before anything is saved. Only three things come in: the
- * main state (apps, modes, widgets, settings), notes, and app icons. Everything else in the file
+ * What a backup may restore, checked before anything is saved. Only six things come in: the
+ * main state (apps, modes, widgets, settings), notes, to-do tasks, Google apps favourites, pages saved for later, and app icons. Everything else in the file
  * (update records, sign-ins, caches) is ignored: those belong to this computer only, and a file
  * from someone else must never be able to set them (e.g. where Update now downloads from).
  * Throws when the file isn't a usable backup, so a broken file can't leave the new tab blank.
@@ -1807,7 +1985,8 @@ function checkBackup(data) {
     if (!obj(p) || typeof p.id !== 'string' || !p.id || p.id.length > 60) throw new Error('bad mode');
     if (p.apps != null && !Array.isArray(p.apps)) throw new Error('bad apps');
     if (p.widgets != null && !Array.isArray(p.widgets)) throw new Error('bad widgets');
-    p.apps = (p.apps || []).filter((a) => obj(a) && typeof a.id === 'string' && typeof a.url === 'string');
+    p.apps = (p.apps || []).filter((a) => obj(a) && typeof a.id === 'string' && (isBuiltin(a) || isSafeUrl(a.url)));
+    for (const a of p.apps) if (isBuiltin(a)) a.url = BUILTIN_APPS[a.builtin].url;
     // Unknown widget types are skipped so the rest of the backup still imports.
     p.widgets = (p.widgets || []).filter((w) => obj(w) && typeof w.id === 'string' && typeof w.type === 'string' && isKnownWidget(w.type));
     if (typeof p.name !== 'string') p.name = p.id;
@@ -1818,6 +1997,11 @@ function checkBackup(data) {
   if (obj(data.notes) && Array.isArray(data.notes.list)) {
     out.notes = { ...data.notes, list: data.notes.list.filter((n) => obj(n) && typeof n.id === 'string') };
   }
+  // Reminders need this browser's permission, so they're switched on here, not by a file.
+  if (obj(data[TODO_KEY])) out[TODO_KEY] = { ...cleanTodos(data[TODO_KEY]), remind: false };
+  const favs = data['gapps:favs'];
+  if (Array.isArray(favs)) out['gapps:favs'] = favs.filter((n) => typeof n === 'string').slice(0, 100);
+  if (Array.isArray(data[LATER_KEY])) out[LATER_KEY] = cleanLater(data[LATER_KEY]);
   for (const [k, v] of Object.entries(data)) {
     if (/^icon:[\w-]{1,60}$/.test(k) && typeof v === 'string' && v.startsWith('data:image/') && v.length < 3e6) out[k] = v;
   }
@@ -1842,25 +2026,30 @@ function initSettings() {
     save,
     openSections: () => [],
     setOpenSections: () => {},
+    simple: SIMPLE,
+    isSimple: () => !state.settings.showAdvanced,
   });
   syncAdvanced();
 }
 function syncAdvanced() {
-  $('#showAdvanced').checked = !!state.settings.showAdvanced;
-  sdlg.classList.toggle('show-adv', !!state.settings.showAdvanced);
+  const adv = !!state.settings.showAdvanced;
+  for (const b of $('#settingsView').children) b.setAttribute('aria-checked', String((b.dataset.view === 'advanced') === adv));
+  settingsUI.setSimple(!adv);
   // With separate setups, show which mode's settings are being edited.
   const chip = $('#spMode');
   chip.hidden = !state.settings.splitModes || !modesOn();
   chip.textContent = `${profile().name} mode`;
 }
-$('#showAdvanced').addEventListener('change', () => {
-  state.settings.showAdvanced = $('#showAdvanced').checked;
+function showSettingsView(view) {
+  state.settings.showAdvanced = view === 'advanced';
   save(); syncAdvanced();
-});
+  $('#settingsBody').scrollTop = 0;
+}
+$('#settingsView').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) showSettingsView(b.dataset.view); });
 
 /* open / close: slides in from the right, slides back out; outside click closes */
 function openSettings() {
-  if (sdlg.open) return;
+  if (sdlg.open) { sdlg.classList.add('in'); return; } // also catches it while it's sliding out
   setDrawer(false);
   settingsUI.refresh();
   sdlg.show();
@@ -1873,6 +2062,20 @@ function closeSettings() {
   sdlg.addEventListener('transitionend', done, { once: true });
   setTimeout(done, 480);
 }
+/** Settings, with the wallpapers in view: they're first in Simple, and a section to open in Advanced. */
+function openWallpapers() {
+  openSettings();
+  const sec = $('.s-section[data-id="wallpaper"]', sdlg);
+  if (state.settings.showAdvanced && !sec.classList.contains('open')) $('.s-head', sec).click();
+  $('#settingsBody').scrollTop = 0;
+}
+initPageMenu([
+  { label: 'Add app', icon: ICON.apps, run: () => openAddSheet('apps') },
+  { label: 'Add widget', icon: ICON.widgets, run: () => openAddSheet('widgets') },
+  { label: 'Change wallpaper', icon: ICON.wallpaper, run: openWallpapers },
+  null,
+  { label: 'Settings', icon: () => $('#settingsBtn svg').outerHTML, run: openSettings },
+]);
 $('#settingsBtn').addEventListener('click', () => (sdlg.open && sdlg.classList.contains('in') ? closeSettings() : openSettings()));
 $('#settingsClose').addEventListener('click', closeSettings);
 document.addEventListener('pointerdown', (e) => {
@@ -1897,9 +2100,13 @@ function renderModeList() {
     input.addEventListener('change', () => { p.name = input.value.trim() || 'Mode'; save(); renderProfiles(); settingsUI.refresh(); });
     const del = document.createElement('button');
     del.type = 'button'; del.className = 'btn sm danger-ghost'; del.textContent = 'Delete';
+    del.disabled = state.profiles.length === 1;
     del.addEventListener('click', async () => {
       if (!(await uiConfirm({ title: `Delete “${p.name}”?`, message: `${p.apps.length ? `Its ${p.apps.length} app${p.apps.length === 1 ? '' : 's'} and widgets are` : 'Its widgets are'} deleted too. Your other modes aren’t affected.`, confirmLabel: 'Delete mode', danger: true }))) return;
-      if (state.activeProfile === p.id) await switchMode('chill');
+      const fallback = state.profiles.find((x) => x !== p);
+      if (!fallback) return;
+      if (state.activeProfile === p.id) await switchMode(fallback.id);
+      if (state.activeProfile === p.id) return;
       state.profiles = state.profiles.filter((x) => x !== p);
       delete state.modeSettings?.[p.id];
       await store.remove(p.apps.map((a) => 'icon:' + a.id));
@@ -2046,7 +2253,7 @@ function renderClockColors(el) {
     ...wallPalette.map((c, i) => ({ id: 'w' + i, label: `From the wallpaper (${c})`, bg: swatchBg(c) })),
   ];
   const mini = !!st.clockMini;
-  el.innerHTML = `<div class="s-label"><div class="s-title">Colour</div><div class="s-hint">${mini ? 'White or dark in the top bar' : 'Five picked from your wallpaper, or choose your own'}</div></div><div class="cc-row" role="radiogroup" aria-label="Clock colour"></div>`;
+  el.innerHTML = `<div class="s-label"><div class="s-title">Colour</div><div class="s-hint">${mini ? 'White or dark when small' : 'From your wallpaper, or your own'}</div></div><div class="cc-row" role="radiogroup" aria-label="Clock colour"></div>`;
   const row = el.querySelector('.cc-row');
   // The swatch that's showing is the one ticked, so a clock that turned dark on a light wallpaper shows Dark.
   const mark = () => { const t = clockTone(); row.querySelectorAll('.cc-swatch').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.id === t))); };
@@ -2439,7 +2646,7 @@ function renderLocationRow(el) {
 const locName = () => { const l = state.settings.weatherLoc; return !l ? '' : l.auto ? 'My location' : l.name; };
 function refreshLocationRow() {
   const loc = state.settings.weatherLoc, btn = $('#useMyLoc');
-  $('#locLabel').textContent = !loc ? 'Not set: use your location or search a city'
+  $('#locLabel').textContent = !loc ? 'Not set'
     : loc.auto ? 'Your current location' : `${loc.name}${loc.detail ? ', ' + loc.detail : ''}`;
   // Always there; shows when it's the one in use.
   const on = !!loc?.auto;
@@ -2712,21 +2919,22 @@ const widgets = createWidgetLayer({
   apps: { all: () => profile().apps, onBar: barApps, icon: iconSrc, changed: () => renderDock() },
   // The other modes, for a widget's right-click "Move to …".
   modes: {
-    others: () => (modesOn() ? state.profiles.filter((p) => p.id !== state.activeProfile).map((p) => ({ id: p.id, name: p.name })) : []),
+    others: otherModes,
     listOf: (id) => { const p = state.profiles.find((x) => x.id === id); return p ? (p.widgets = p.widgets || []) : null; },
   },
   // Imaginary rounded rectangle: under the mode switcher, above the Keep watching cards and bar.
-  // Left and right edges line up with the mode switcher and the night button.
+  // Left and right edges line up with the mode switcher and the top-right buttons (or where they
+  // would be: hiding them must not move the widgets).
   // { noWatch: true } measures as if Keep watching were off (hidden for a moment in the same
   // frame, so nothing flashes): the widget limit never counts its space.
   getBounds: ({ noWatch = false } = {}) => {
-    const topEl = $('#profiles').hidden ? $('#nightBtn') : $('#profiles');
-    const right = $('#nightBtn').getBoundingClientRect().right || innerWidth - 16;
+    const bar = $('.topbar').getBoundingClientRect(); // 22px above and below its buttons, 26px at the sides
+    const right = bar.right - 26;
     const left = $('#profiles').hidden ? innerWidth - right : $('#profiles').getBoundingClientRect().left;
     return {
       left,
       right,
-      top: topEl.getBoundingClientRect().bottom + 14,
+      top: ($('#profiles').hidden ? bar.bottom - 22 : $('#profiles').getBoundingClientRect().bottom) + 14,
       bottom: (noWatch ? dockTopWithoutWatch() : dockStack.getBoundingClientRect().top) - 14,
     };
   },
@@ -2846,13 +3054,16 @@ async function boot() {
   store.remove('watch:youtube'); // Keep watching no longer supports YouTube
   store.remove('gacc:seen');     // the old Gmail-page account list (accounts now come from Gmail's feed)
   const got = await store.get('state');
-  const firstNotes = !got.state?.notesAdded; // Notes was just added to the bar: keep that
+  const firstApps = !got.state?.notesAdded || !got.state?.todoAdded; // Notes or To-do was just added to the bar: keep that
   state = normalize(got.state?.profiles ? got.state : freshState());
-  if (state !== got.state || firstNotes) await store.set({ state });
+  // To-do widgets from before the To-do app: their tasks move into it. If that fails, it's tried again next time.
+  const adopted = await adoptTodoWidgets(state.profiles.flatMap((p) => p.widgets || [])).catch((e) => note('to-do widgets not moved', e));
+  if (state !== got.state || firstApps || adopted) await store.set({ state });
   // Load every mode's icons before widgets draw, so app folders show real icons, not letters.
   await loadIcons(state.profiles.flatMap((p) => p.apps));
   document.body.dataset.mode = state.activeProfile;
   applyTypeStyle();
+  initTabsPanel({ newTab: () => !!state.settings.appsNewTab });
   initSettings();
   applyWallpaper();
   applyNight();
@@ -2871,15 +3082,16 @@ async function boot() {
   setTimeout(() => showUpdate(), 1500); // after the page has settled
   setTimeout(() => sayUpdated(), 900);
 
-  setTimeout(() => { booted = true; }, 600);
-  // Notes opens from its tile, search or a folder via #notes.
-  const notesFromHash = () => {
-    if (location.hash !== '#notes') return;
+  setTimeout(() => { booted = true; document.body.classList.add('settled'); }, 600);
+  // Notes and To-do open from their tile, search or a folder via #notes and #todo.
+  const appFromHash = () => {
+    const id = location.hash.slice(1);
+    if (!Object.hasOwn(BUILTIN_APPS, id)) return;
     history.replaceState(null, '', location.pathname + location.search);
-    openNotes();
+    BUILTIN_APPS[id].open();
   };
-  addEventListener('hashchange', notesFromHash);
-  notesFromHash();
+  addEventListener('hashchange', appFromHash);
+  appFromHash();
   // Keep several open tabs in sync, and pick up Prime Video progress live.
   store.onChange(async (changes) => {
     if (Object.keys(changes).some((k) => k.startsWith('watch:') && k !== 'watch:netflix-art')) renderContinue();
