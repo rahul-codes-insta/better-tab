@@ -69,6 +69,7 @@ async function loadFavs() {
 let favs = FAVOURITES.slice();
 let editing = false;
 let dragged = null;
+let restoring = false; // render() is moving focus between its rebuilt tiles
 let initial = 'G';
 
 function move(app, toFav, before) {
@@ -128,12 +129,15 @@ function render() {
   const active = panel.contains(document.activeElement) ? document.activeElement : null;
   const name = active?.dataset.name;
   const byKeyboard = active?.matches(':focus-visible');
-  panel.replaceChildren(group('Your favourites', favs, true), group('', ALL.filter((a) => !favs.includes(a)), false));
-  panel.scrollTop = top;
-  if (active) {
-    const same = [...panel.querySelectorAll('.gapp')].find((a) => a.dataset.name === name);
-    (same || panel.querySelector('.gapps-edit'))?.focus({ preventScroll: !byKeyboard });
-  }
+  restoring = true;
+  try {
+    panel.replaceChildren(group('Your favourites', favs, true), group('', ALL.filter((a) => !favs.includes(a)), false));
+    panel.scrollTop = top;
+    if (active) {
+      const same = [...panel.querySelectorAll('.gapp')].find((a) => a.dataset.name === name);
+      (same || panel.querySelector('.gapps-edit'))?.focus({ preventScroll: !byKeyboard });
+    }
+  } finally { restoring = false; }
 }
 
 document.head.append(el('link', { rel: 'stylesheet', href: 'google-apps.css' }));
@@ -171,9 +175,33 @@ btn.addEventListener('click', () => setOpen(panel.hidden));
 document.addEventListener('pointerdown', (e) => {
   if (!panel.hidden && !panel.contains(e.target) && !btn.contains(e.target)) setOpen(false);
 }, true);
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !panel.hidden) { setOpen(false); btn.focus(); }
+// Focus leaving the menu for the page (Tab past the last tile, typing in the search box) closes it,
+// except while render() is moving focus between its own rebuilt tiles.
+document.addEventListener('focusin', (e) => {
+  if (!panel.hidden && !restoring && !panel.contains(e.target) && e.target !== btn) setOpen(false);
 });
+
+// Capture phase, so the page's dock arrows and start-typing search don't take over while the menu has focus.
+const GRID_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+document.addEventListener('keydown', (e) => {
+  if (panel.hidden) return;
+  if (e.key === 'Escape') {
+    e.preventDefault(); e.stopPropagation();
+    setOpen(false); btn.focus();
+    return;
+  }
+  if (!panel.contains(e.target)) return;
+  if (GRID_KEYS.includes(e.key)) {
+    e.preventDefault(); e.stopPropagation();
+    const tiles = [...panel.querySelectorAll('.gapp')];
+    const i = tiles.indexOf(document.activeElement);
+    if (i < 0) { if (e.key === 'ArrowDown' || e.key === 'End') tiles[e.key === 'End' ? tiles.length - 1 : 0]?.focus(); return; }
+    const steps = { ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - 3, ArrowDown: i + 3, Home: 0, End: tiles.length - 1 };
+    tiles[Math.max(0, Math.min(tiles.length - 1, steps[e.key]))]?.focus();
+  } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.stopPropagation(); // keep letters from jumping to the page search while the menu is being used
+  }
+}, true);
 // like Chrome's menu, close when the window or tab loses focus
 window.addEventListener('blur', () => { if (!panel.hidden) setOpen(false); });
 
