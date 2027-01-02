@@ -64,6 +64,7 @@
     "alarms"
   ],
   "optional_permissions": [
+    "bookmarks",
     "sessions",
     "notifications"
   ],

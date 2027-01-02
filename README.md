@@ -68,6 +68,7 @@ A few ideas guide every decision:
 - Start typing anywhere on the page to search
 - Optional: type straight into the search bar when you open a new tab, instead of Chrome's address bar (**Settings → Search → Type in**)
 - Save for later: right-click any page or link to keep it for another time
+- Optional: your Chrome bookmarks bar at the top of the page (**Settings → Advanced → Top bar**)
 - Tabs & saved, top right: saved pages, open tabs and recently closed tabs in one place
 
 **Modes**
@@ -212,6 +213,7 @@ BetterTab has no backend. It doesn't collect analytics, doesn't use cookies and 
 | `contextMenus` | Add “Save for later” to the right-click menu |
 | `alarms` | Know when a to-do reminder is due |
 | `notifications` (optional) | Show to-do reminders, only after you switch on **Reminders** in To-do |
+| `bookmarks` (optional) | Show your bookmarks bar, only after you switch on **Bookmarks bar** in Settings → Top bar |
 | `sessions` (optional) | List recently closed tabs, only after you click **Show** in Tabs & saved |
 | Access to all sites | Find app icons from any site you add, read watch progress on streaming sites, and show the names of your open tabs in Tabs & saved |
 

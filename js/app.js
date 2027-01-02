@@ -34,6 +34,7 @@ import { cleanContent } from './content-core.js';
 import { cleanBoards, PIC_KEY } from './board-core.js';
 import { wallFacts, keptColors } from './wall-facts.js';
 import { frostOf, freeze, thaw } from './still-glass.js';
+import { initBookmarksBar, renderBookmarks, permToggle } from './bookmarks-bar.js';
 import { holdClock, changeClock } from './clock-glide.js';
 import { isFinished, shouldLook, nextOnPrime, nextOnNetflix, nextOnHotstar } from './watch-next.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
@@ -93,6 +94,7 @@ const DEFAULT_SETTINGS = {
   clockCustom: '#ffb36b',  // the colour picker's choice
   wallBlur: 0,             // 0–20: how much the wallpaper is blurred
   clockFade: 0,            // 0–100: how much the clock fades out toward its bottom
+  bookmarksBar: false,     // Chrome's bookmarks bar at the top of the page (optional permission)
 };
 
 // Services that can show a "Keep watching" card. To add one: a content-script
@@ -158,7 +160,7 @@ function loadClock(st = state) {
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'typeFirst', 'modesOn', 'plannerOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck', 'minimalUI', 'laterMenu'];
+const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'typeFirst', 'modesOn', 'plannerOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck', 'minimalUI', 'laterMenu', 'bookmarksBar'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -1972,6 +1974,7 @@ const SETTINGS = [
         hint: 'Hides the top bar until you point at it',
         onChange: () => { applyTypeStyle(); settingsUI.refresh(); },
       },
+      permToggle('bookmarksBar', ['bookmarks'], 'Bookmarks bar', 'Your Chrome bookmarks bar, above the top bar. Asks to read your bookmarks', () => renderBookmarks()),
       {
         type: 'toggle', key: 'laterMenu', label: 'Right-click to save pages',
         hint: `On any website. They go to ${TABS_NAME}`,
@@ -2508,7 +2511,8 @@ function applyClockTop(v = currentClockTop()) {
   if (!iw || !ih) { root.setProperty('--clock-top', v + 'vh'); root.removeProperty('--wall-h'); return; }
   const dh = ih * Math.max(W / iw, H / ih);   // the picture's height on screen (object-fit: cover)
   const y = (H - dh) * 0.42;                   // how far it's shifted up (object-position: 50% 42%)
-  root.setProperty('--clock-top', (y + (v / 100) * dh) + 'px');
+  const min = document.body.classList.contains('has-bm-bar') ? 50 : -Infinity; // the date stays clear of the bookmarks bar
+  root.setProperty('--clock-top', Math.max(min, y + (v / 100) * dh) + 'px');
   root.setProperty('--wall-h', dh + 'px');
 }
 addEventListener('resize', () => applyClockTop());
@@ -3593,6 +3597,9 @@ async function boot() {
   document.body.dataset.mode = state.activeProfile;
   applyTypeStyle();
   initTabsPanel({ newTab: () => !!state.settings.appsNewTab });
+  initBookmarksBar({ settings: () => state.settings, save, refreshSettings: () => settingsUI.refresh(),
+    // It came or went: the clock, top bar and widgets make room for it.
+    relayout: () => { applyClockTop(); fitTopbar(); if (widgetsShown) updateWidgetBounds(); } });
   syncAdvanced();
   applyWallpaper();
   applyNight();
@@ -3654,6 +3661,7 @@ async function boot() {
     applyNight();
     applyWidgetsShown();
     applySearchOn();
+    renderBookmarks();
     searchUI.refresh();
     renderProfiles();
     syncPlanner();
