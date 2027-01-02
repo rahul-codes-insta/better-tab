@@ -2136,9 +2136,13 @@ const SETTINGS = [
       {
         type: 'buttons', label: 'Backup file', hint: 'Apps, modes and settings (not wallpapers)',
         buttons: [
-          { label: 'Export', onClick: exportBackup },
+          { label: 'Export', onClick: () => exportBackup() },
           { label: 'Import', file: true, accept: 'application/json', onFile: importBackup },
         ],
+      },
+      {
+        type: 'buttons', label: 'Backup with wallpapers', hint: 'Also the wallpapers you added. The file can be large',
+        buttons: [{ label: 'Export', onClick: () => exportBackup({ walls: true }) }],
       },
       {
         type: 'toggle', key: 'updateCheck', label: 'Update alerts',
@@ -2250,8 +2254,45 @@ async function resetClock() {
   save(); widgets.reset(); settingsUI.refresh();
 }
 
-async function exportBackup() {
+const blobToData = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+/** Your own wallpapers, with their pictures as data: URLs (Blobs can't go in JSON). */
+async function wallpapersForBackup() {
+  const out = [];
+  for (const w of await listWallpapers()) {
+    const rec = {};
+    for (const [k, v] of Object.entries(w)) {
+      if (v instanceof Blob) rec[k] = { blob: await blobToData(v) };
+      else if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) rec[k] = v;
+    }
+    out.push(rec);
+  }
+  return out;
+}
+/** Only pictures come back as Blobs; anything else that claims to be one is dropped. */
+async function restoreWallpapers(list) {
+  if (!Array.isArray(list)) return;
+  for (const w of list.slice(0, 100)) {
+    if (!w || typeof w.id !== 'string' || !w.id || w.id.length > 80) continue;
+    const rec = {};
+    let ok = true;
+    for (const [k, v] of Object.entries(w)) {
+      if (v && typeof v === 'object') {
+        if (typeof v.blob !== 'string' || !/^data:image\/(jpeg|png|webp|gif);base64,/.test(v.blob)) { ok = false; break; }
+        rec[k] = await (await fetch(v.blob)).blob();
+      } else if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) rec[k] = v;
+    }
+    if (ok && rec.bg instanceof Blob) await putWallpaper(rec).catch(() => {});
+  }
+}
+async function exportBackup({ walls = false } = {}) {
   const all = await store.getAll();
+  if (walls) {
+    try { all.wallpapers = await wallpapersForBackup(); } catch (e) {
+      note('wallpapers not read', e);
+      uiAlert({ title: 'Couldn’t export your wallpapers', message: 'Try again, or use Export for everything else.' });
+      return;
+    }
+  }
   for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd|github|watch|meet|cal|wg):/.test(k) || k === POP_KEY) delete all[k]; // sign-ins, caches and watch history stay on this computer
   // The calendar link (cal:link, or on a widget from before it was shared) is a secret address: anyone with it
   // can read the calendar. It stays on this computer too. A restore on another computer asks to connect again.
@@ -2330,13 +2371,15 @@ function checkBackup(data) {
 }
 
 async function importBackup(file) {
-  let data;
+  let data, raw;
   try {
-    data = checkBackup(JSON.parse(await file.text()));
+    raw = JSON.parse(await file.text());
+    data = checkBackup(raw);
   } catch {
     uiAlert({ title: 'Can’t import this file', message: 'That file isn’t a backup from this new tab page, or it’s damaged. Choose a file made with Export.' });
     return;
   }
+  await restoreWallpapers(raw.wallpapers).catch((e) => note('wallpapers not restored', e));
   await store.set(data);
   location.reload();
 }
