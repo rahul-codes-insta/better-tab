@@ -34,6 +34,7 @@ import { cleanContent } from './content-core.js';
 import { cleanBoards, PIC_KEY } from './board-core.js';
 import { wallFacts, keptColors } from './wall-facts.js';
 import { frostOf, freeze, thaw } from './still-glass.js';
+import { syncPush, syncPull, syncedAt } from './chrome-sync.js';
 import { holdClock, changeClock } from './clock-glide.js';
 import { isFinished, shouldLook, nextOnPrime, nextOnNetflix, nextOnHotstar } from './watch-next.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
@@ -93,6 +94,7 @@ const DEFAULT_SETTINGS = {
   clockCustom: '#ffb36b',  // the colour picker's choice
   wallBlur: 0,             // 0–20: how much the wallpaper is blurred
   clockFade: 0,            // 0–100: how much the clock fades out toward its bottom
+  syncAuto: false,         // save to Chrome sync by itself, a little after each change
 };
 
 // Services that can show a "Keep watching" card. To add one: a content-script
@@ -158,7 +160,7 @@ function loadClock(st = state) {
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'typeFirst', 'modesOn', 'plannerOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck', 'minimalUI', 'laterMenu'];
+const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'typeFirst', 'modesOn', 'plannerOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck', 'minimalUI', 'laterMenu', 'syncAuto'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -386,6 +388,7 @@ function save() {
   saveTimer = setTimeout(async () => {
     selfWrite = true;
     await store.set({ state });
+    if (state.settings.syncAuto) autoSync();
     setTimeout(() => (selfWrite = false), 50);
     keepLook();
   }, 60);
@@ -2141,6 +2144,15 @@ const SETTINGS = [
         ],
       },
       {
+        type: 'buttons', label: 'Chrome sync', hint: () => syncHint,
+        buttons: [{ label: 'Save to sync', onClick: syncSave }, { label: 'Restore', onClick: syncRestore }],
+      },
+      {
+        type: 'toggle', key: 'syncAuto', label: 'Save to sync automatically',
+        hint: 'Half a minute after a change. Restoring on another computer is still up to you',
+        onChange: (v) => { if (v) autoSync(); },
+      },
+      {
         type: 'toggle', key: 'updateCheck', label: 'Update alerts',
         hint: 'Checks GitHub once a day',
         onChange: (v) => { if (v) showUpdate(); else hideUpdate(); },
@@ -2253,21 +2265,26 @@ async function resetClock() {
 async function exportBackup() {
   const all = await store.getAll();
   for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd|github|watch|meet|cal|wg):/.test(k) || k === POP_KEY) delete all[k]; // sign-ins, caches and watch history stay on this computer
-  // The calendar link (cal:link, or on a widget from before it was shared) is a secret address: anyone with it
-  // can read the calendar. It stays on this computer too. A restore on another computer asks to connect again.
-  // A GitHub token belongs in github:auth, never on the widget. Drop it if one was ever saved there.
-  for (const p of all.state?.profiles || []) {
-    for (const w of p.widgets || []) {
-      if ((w.type === 'agenda' || w.type === 'meeting') && w.data?.url) { w.data = { ...w.data }; delete w.data.url; }
-      if (w.type === 'ghrepo' && w.data?.token) { w.data = { ...w.data }; delete w.data.token; }
-    }
-  }
+  if (all.state) withoutSecrets(all.state);
   const blob = new Blob([JSON.stringify({ betterTab: 1, ...all }, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'bettertab-backup.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+/** Takes out what must never leave this computer, for Export and Chrome sync. */
+function withoutSecrets(st) {
+  // The calendar link (cal:link, or on a widget from before it was shared) is a secret address: anyone with it
+  // can read the calendar. It stays on this computer too. A restore on another computer asks to connect again.
+  // A GitHub token belongs in github:auth, never on the widget. Drop it if one was ever saved there.
+  for (const p of st.profiles || []) {
+    for (const w of p.widgets || []) {
+      if ((w.type === 'agenda' || w.type === 'meeting') && w.data?.url) { w.data = { ...w.data }; delete w.data.url; }
+      if (w.type === 'ghrepo' && w.data?.token) { w.data = { ...w.data }; delete w.data.token; }
+    }
+  }
+  return st;
 }
 async function resetEverything() {
   if (!(await uiConfirm({
@@ -2337,6 +2354,35 @@ async function importBackup(file) {
     uiAlert({ title: 'Can’t import this file', message: 'That file isn’t a backup from this new tab page, or it’s damaged. Choose a file made with Export.' });
     return;
   }
+  await store.set(data);
+  location.reload();
+}
+
+/* ---------- Chrome sync ---------- */
+let syncHint = 'Keep a copy of your apps, modes, widgets and settings in your Google account';
+syncedAt().then((t) => { if (t) syncHint = `Last saved ${new Date(t).toLocaleString()}`; });
+async function syncNow() {
+  await syncPush({ state: withoutSecrets(structuredClone(state)) });
+  syncHint = `Last saved ${new Date().toLocaleString()}`;
+}
+// Waits for changes to settle (a slider drag is many saves), well inside Chrome sync's write limits.
+// A failure (setup too big, offline) is only noted here: Save to sync shows it.
+let autoSyncTimer = 0;
+function autoSync() {
+  clearTimeout(autoSyncTimer);
+  autoSyncTimer = setTimeout(() => { if (state.settings.syncAuto) syncNow().catch((e) => note('auto sync failed', e)); }, 30000);
+}
+async function syncSave() {
+  try { await syncNow(); } catch (e) { uiAlert({ title: 'Couldn’t save to Chrome sync', message: e.message || 'Try again later.' }); }
+  settingsUI.refresh();
+}
+async function syncRestore() {
+  let got;
+  try { got = await syncPull(); } catch (e) { uiAlert({ title: 'Couldn’t read Chrome sync', message: e.message || 'Try again later.' }); return; }
+  if (!got) { uiAlert({ title: 'Nothing in Chrome sync yet', message: 'Use Save to sync on the computer whose setup you want first.' }); return; }
+  if (!(await uiConfirm({ title: 'Restore from Chrome sync?', message: `Replaces this computer’s apps, modes, widgets and settings with the copy saved ${new Date(got.at).toLocaleString()}. Notes, tasks and wallpapers stay.`, confirmLabel: 'Restore' }))) return;
+  let data;
+  try { data = checkBackup(got.data); } catch { uiAlert({ title: 'Can’t restore', message: 'The copy in Chrome sync is damaged. Save it again from the other computer.' }); return; }
   await store.set(data);
   location.reload();
 }

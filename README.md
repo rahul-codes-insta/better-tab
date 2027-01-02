@@ -193,6 +193,7 @@ Click **Remove** on BetterTab's card in `chrome://extensions`. This also deletes
 BetterTab has no backend. It doesn't collect analytics, doesn't use cookies and doesn't send your data anywhere.
 
 - **Settings, apps, notes, tasks, widgets and wallpapers** are stored in your browser (`chrome.storage` and IndexedDB).
+- **Chrome sync** is off until you use it in **Settings → Advanced → Backup and updates**. It keeps a copy of your apps, modes, widgets and settings in your own Google account, without your calendar link or sign-ins.
 - **Your calendar link** is saved once for all calendar widgets, stays in your browser, and is never part of a backup. BetterTab reads your calendar straight from it.
 - **Keep watching** reads only the title, episode, poster and progress from the video player on Prime Video, Netflix and JioHotstar, and saves them on this computer. When you finish an episode on Prime Video or Netflix, it opens that show's page in the background to find the next one. On JioHotstar it uses the episodes you've seen listed there. Turning it off deletes what was saved.
 - **Tabs & saved** lists your open and recently closed tabs only while its panel is open, and never stores them. Pages you save for later stay in your browser, and are part of a backup you export.
