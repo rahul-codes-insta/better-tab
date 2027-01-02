@@ -73,6 +73,7 @@ A few ideas guide every decision:
 **Modes**
 - Chill and Work (and more), each with its own apps, wallpaper and clock
 - Optional fully separate setups per mode
+- Optional schedule: Work on weekdays during the hours you set, Chill the rest of the time (**Settings → Advanced → Modes**)
 
 **Widgets**
 - To-do, Notes, Scripts, Sticky note, Pomodoro, World clock, Weather, Calendar, Events, App folder

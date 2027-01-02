@@ -34,6 +34,7 @@ import { cleanContent } from './content-core.js';
 import { cleanBoards, PIC_KEY } from './board-core.js';
 import { wallFacts, keptColors } from './wall-facts.js';
 import { frostOf, freeze, thaw } from './still-glass.js';
+import { modeForTime } from './mode-schedule.js';
 import { holdClock, changeClock } from './clock-glide.js';
 import { isFinished, shouldLook, nextOnPrime, nextOnNetflix, nextOnHotstar } from './watch-next.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
@@ -93,6 +94,10 @@ const DEFAULT_SETTINGS = {
   clockCustom: '#ffb36b',  // the colour picker's choice
   wallBlur: 0,             // 0–20: how much the wallpaper is blurred
   clockFade: 0,            // 0–100: how much the clock fades out toward its bottom
+  modeSchedule: false,     // switch to Work on weekdays during work hours, Chill otherwise
+  scheduleStart: 9,        // work hours, 0–23
+  scheduleEnd: 18,
+  scheduleLast: '',        // the mode the schedule last chose, so a manual switch sticks until the next change
 };
 
 // Services that can show a "Keep watching" card. To add one: a content-script
@@ -158,7 +163,7 @@ function loadClock(st = state) {
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'typeFirst', 'modesOn', 'plannerOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck', 'minimalUI', 'laterMenu'];
+const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'typeFirst', 'modesOn', 'plannerOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck', 'minimalUI', 'laterMenu', 'modeSchedule', 'scheduleStart', 'scheduleEnd', 'scheduleLast'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -420,6 +425,7 @@ function drawTime() {
   const key = hh + ':' + m;
   if (key !== lastMinute) {
     lastMinute = key;
+    if (booted) applySchedule();
     clockEl.textContent = `${hh}:${m}`;
     dateEl.textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
     document.title = 'New Tab';
@@ -661,6 +667,30 @@ function glideDockWidth(fromW) {
     updateArrows();
   }, 520);
 }
+/* ---------- mode schedule ---------- */
+// Work on weekdays during work hours, Chill the rest of the time. It only switches when its choice
+// changes (e.g. at 9:00 on Monday), so picking a mode by hand sticks until the next change.
+const scheduledMode = (now = new Date()) => modeForTime(state.settings, now);
+function scheduleUsable() {
+  return !!state.settings.modeSchedule && modesOn() && !plannerIsOn() // in the planner it waits until you're back
+    && state.profiles.some((p) => p.id === 'work') && state.profiles.some((p) => p.id === 'chill');
+}
+/** At startup (instant) or each minute (animated). */
+function applySchedule({ instant = false } = {}) {
+  if (!scheduleUsable()) return;
+  const want = scheduledMode();
+  if (want === state.settings.scheduleLast) return;
+  state.settings.scheduleLast = want;
+  if (want === state.activeProfile) { save(); return; }
+  if (!instant) { switchMode(want); return; }
+  const prev = state.activeProfile;
+  stashClock();
+  state.activeProfile = want;
+  if (state.settings.splitModes) { swapSettings(state, prev, want); state.settings.scheduleLast = want; }
+  loadClock();
+  save();
+}
+
 /** What's on the page comes in: the app bar and Keep watching from below, the widgets one after another. The search bar
     fades in where it is: its place differs per mode, and travelling to it looked odd. */
 const GLIDE = 'cubic-bezier(.32, .72, 0, 1)';
@@ -1813,6 +1843,8 @@ const ICON = {
   play: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M10.3 8.9l4.9 3.1-4.9 3.1z" fill="currentColor"/></svg>',
 };
 const pct = (v) => `${v}%`;
+// "9 am" or "09:00", following the clock's 12/24-hour choice (mode schedule).
+const hourName = (h) => { h = Number(h) || 0; return state.settings.clock24 ? String(h).padStart(2, '0') + ':00' : `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`; };
 const typeSlider = (key, label, min, max, step, format) => ({
   type: 'slider', key, label, min, max, step, format, onChange: () => applyTypeStyle(),
 });
@@ -2114,6 +2146,20 @@ const SETTINGS = [
         hint: 'Each mode keeps its own settings',
         get: () => !!state.settings.splitModes,
         set: (v) => { setSplitModes(v); syncAdvanced(); },
+      },
+      {
+        type: 'toggle', label: 'Switch by schedule', when: modesOn,
+        hint: () => `Work on weekdays from ${hourName(state.settings.scheduleStart)} to ${hourName(state.settings.scheduleEnd)}, Chill otherwise. Switching by hand lasts until the next change.`,
+        get: () => !!state.settings.modeSchedule,
+        set: (v) => { state.settings.modeSchedule = v; state.settings.scheduleLast = ''; save(); if (v) applySchedule(); },
+      },
+      {
+        type: 'slider', label: 'Work starts', when: () => modesOn() && !!state.settings.modeSchedule, min: 0, max: 23, step: 1, format: hourName,
+        get: () => state.settings.scheduleStart, set: (v) => { state.settings.scheduleStart = +v; state.settings.scheduleLast = ''; save(); applySchedule(); },
+      },
+      {
+        type: 'slider', label: 'Work ends', when: () => modesOn() && !!state.settings.modeSchedule, min: 0, max: 23, step: 1, format: hourName,
+        get: () => state.settings.scheduleEnd, set: (v) => { state.settings.scheduleEnd = +v; state.settings.scheduleLast = ''; save(); applySchedule(); },
       },
     ],
   },
@@ -3580,6 +3626,7 @@ async function boot() {
   if (state !== got.state || firstApps || adopted) await store.set({ state });
   // Load every mode's icons before widgets draw, so app folders show real icons, not letters.
   await loadIcons(state.profiles.flatMap((p) => p.apps));
+  applySchedule({ instant: true });
   if (await startLink(state.profiles.flatMap((p) => p.widgets || [])).catch(() => false)) await store.set({ state });
   onLink((mine) => {
     // From when each widget had its own link: the new choice is for all of them.
