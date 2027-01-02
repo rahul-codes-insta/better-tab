@@ -6,8 +6,6 @@
 .widget.type-pomodoro.bg-white { background: #fff; color: #17171a; border-color: rgba(0,0,0,.05); }
 .bg-white .dw.pm { --ac: #ff5a0a; --act: #d44600; --off: #f6dfd3; --key: #17171a; --keyt: #fff; --mut: color-mix(in srgb, currentColor 62%, transparent); }
 .bg-white .dw.pm.brk { --ac: #14b485; --act: #0b7f5d; --off: #d3ece4; }
-.widget.type-pomodoro:not(.theme-own, .bg-white) .dw { --act: #ffb58f; --off: rgba(255,255,255,.2); --mut: rgba(255,255,255,.78); }
-.widget.type-pomodoro:not(.theme-own, .bg-white) .dw.brk { --act: #9df0d2; }
 
 /* The ring, and the time in it */
 .pm-dial { position: relative; flex: none; width: calc(var(--d) * 1); height: calc(var(--d) * 1); --d: calc(var(--u) * 84); }
@@ -79,3 +77,22 @@
 .size-4x4 .pm-go { width: calc(var(--u) * 23); height: calc(var(--u) * 23); }
 .size-2x4 .pm-foot { gap: calc(var(--u) * 1.5); }
 .size-2x4 .pm-skip { width: calc(var(--u) * 12); }
+
+/* Glass: the same card as To-do and Notes, with a white title and a smooth ring.
+   The ring is the same lines as in the other themes, each bent into a piece of the circle. */
+.type-pomodoro:not(.theme-own, .bg-white) {
+  & .dw.pm { --ac: #ff8a3d; --act: #fff; --off: #fff; --key: rgba(255,255,255,.16); --keyt: #fff; --mut: rgba(255,255,255,.6); }
+  & .dw.pm.brk { --ac: #4fe3b2; }
+  & .pm-ring path, & .pm-ring .end { d: path('M-3.5 -43.4A43.5 43.5 0 0 1 3.5 -43.4'); stroke-width: 6.5; stroke-linecap: butt; transition: opacity .35s; }
+  & .pm-ring.fine path, & .pm-ring.fine .end { d: path('M-2.4 -43.9A44 44 0 0 1 2.4 -43.9'); stroke-width: 5.5; }
+  & .pm-ring.lit .end { stroke-linecap: round; }
+  /* the pieces overlap a little, so it's the whole ring that dims, not each of them */
+  & .pm-ring:not(.lit) { opacity: .14; }
+  & .pm-ring.lit { transition: opacity .35s; }
+  & .pm.held .pm-ring .on { opacity: 1; }
+  & .pm.held .pm-ring.lit { opacity: .62; }
+  & .pm-rounds i { background: rgba(255,255,255,.2); }
+  & .pm-rounds i.on { background: var(--ac); }
+  & .dw .pm-go:hover { opacity: 1; background: rgba(255,255,255,.26); }
+  & .dw .pm-go:focus-visible { outline-color: #fff; }
+}

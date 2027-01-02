@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 globalThis.addEventListener ??= () => {};
 globalThis.window ??= { addEventListener() {} };
 globalThis.matchMedia ??= () => ({ matches: false });
-const { WIDGET_TYPES } = await import('../js/widgets.js');
+const { WIDGET_TYPES, adoptOldSize } = await import('../js/widgets.js');
 const { builtIn } = await import('../widgets/index.js');
 const { cleanEntry } = await import('../js/widget-store.js');
 
@@ -47,4 +47,15 @@ test('an entry that could write outside its folder is refused', () => {
   for (const id of ['../js', 'a/b', '', 'A', '__proto__', '.git']) assert.equal(cleanEntry(id, ok), null);
   for (const files of [['widget.js', '../app.js'], ['widget.js', 'a/b.js'], ['widget.js', '.git'], ['widget.js', 'downloaded.json'], ['x.js'], 'widget.js', null]) assert.equal(cleanEntry('x', { ...ok, files }), null);
   assert.equal(cleanEntry('x', { ...ok, version: 0 }), null);
+});
+
+test('a size dragged before 2.0 is kept', () => {
+  const g = { gap: 10, gapY: 20, pitch: 100, pitchY: 110 };
+  const w = { size: '4x2', fw: 520, fh: 310 };
+  assert.equal(adoptOldSize(w, g), true);
+  assert.deepEqual(w, { size: '4x2', free: { w: 5.3, h: 3, size: '4x2' } });
+  assert.equal(adoptOldSize(w, g), false);
+  const newer = { size: '2x2', fw: 520, fh: 310, free: { w: 3, h: 3, size: '2x2' } };
+  adoptOldSize(newer, g);
+  assert.deepEqual(newer, { size: '2x2', free: { w: 3, h: 3, size: '2x2' } });
 });

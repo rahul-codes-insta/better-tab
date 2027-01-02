@@ -136,7 +136,7 @@
 @media (max-width: 760px) { .pg-top { flex-wrap: wrap; padding-left: 18px; } .pg-seg { order: 3; width: 100%; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); } }
 @media (min-width: 1081px) and (max-height: 760px) { .pl-page:has(> .fo) { min-height: 660px; } }
 @media (prefers-reduced-motion: reduce) { .pl.in :is(.pg-board, .pg-card, .pg-tile, .fo-row, .fo-k), .fo-air, .fo-say u { animation: none; } .fo-say u + u { display: none; } }
-.pl:has(.fo-hero.full) .pl-side, body:has(.fo-hero.full) #plannerBtn, .pl:has(.fo-hero.full) .pl-tools { opacity: 0 !important; visibility: hidden; pointer-events: none; }
+.pl:has(.fo-hero.full) .pl-side, body:has(.fo-hero.full) #profiles, .pl:has(.fo-hero.full) .pl-tools { opacity: 0 !important; visibility: hidden; pointer-events: none; }
 
 /* ---------- Habits ---------- */
 .ha { grid-template-columns: minmax(300px, 390px) minmax(0, 1fr); }

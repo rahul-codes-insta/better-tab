@@ -147,6 +147,7 @@ const panel = el('nav', { id: 'gappsPanel', hidden: true });
 panel.setAttribute('aria-label', 'Google apps');
 
 document.querySelector('#widgetsBtn').before(btn);
+document.dispatchEvent(new Event('topbar-button')); // app.js puts it in its chosen place, if it got there first
 document.querySelector('.topbar').append(panel);
 
 let asked = false;

@@ -5,7 +5,7 @@ export const SETTINGS = ico('<path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx=
 
 /** env: pages() → [[id, name, icon]], go(id), tiles() → the apps' links, appMenu(event). */
 export function createBar(side, env) {
-  side.innerHTML = '<nav class="pl-rail" aria-label="Planner"><b class="pl-word">Planner</b><span class="pl-thumb" aria-hidden="true"></span><div class="pl-pages"></div></nav><div class="pl-apps" role="list" aria-label="Apps"><div></div></div><div class="pl-tip" aria-hidden="true"></div>';
+  side.innerHTML = '<nav class="pl-rail" aria-label="Planner"><span class="pl-thumb" aria-hidden="true"></span><div class="pl-pages"></div></nav><div class="pl-apps" role="list" aria-label="Apps"><div></div></div><div class="pl-tip" aria-hidden="true"></div>';
   const $ = (s) => side.querySelector(s);
   const pages = $('.pl-pages'), apps = $('.pl-apps'), row = apps.firstChild, tip = $('.pl-tip'), thumb = $('.pl-thumb');
 

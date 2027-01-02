@@ -5,7 +5,7 @@
 // something should draw `api.sample` when it's there, and get an entry in SAMPLES. Without one it shows
 // what it looks like when just added. Put it in a group too, or it lands in "More". A downloadable widget has
 // its sample in its own widget.js, and its group in widgets/list.json.
-import { WIDGET_TYPES, sizesOf } from './widgets.js';
+import { WIDGET_TYPES, sizesOf, lookOf } from './widgets.js';
 import { ownList, catalog, isHere, stateOf, previewOf } from './widget-store.js';
 import { newTask, ymd, addDays } from './todo-core.js';
 
@@ -128,7 +128,8 @@ function drawPreview(type, size, env) {
   const w = { id: `preview-${type}`, type, size, sz: 2, data: { ...t.create(), ...data } };
   const el = document.createElement('div');
   // The same classes and parts as a widget on the page (build in widgets.js).
-  el.className = `widget type-${type} size-${size}` + (t.showName && !t.ownName ? '' : ' no-name') + (t.theme ? ' theme-own' : '');
+  const look = lookOf(w); // the look a new one starts with (Glass, unless the type names its own)
+  el.className = `widget type-${type} size-${size}` + (t.showName && !t.ownName ? '' : ' no-name') + (look === 'own' ? ' theme-own' : look !== 'glass' ? ' bg-' + look : '');
   el.innerHTML = `<header class="w-head"><span class="w-icon">${t.icon}</span><span class="w-name"></span><span class="w-count"></span></header><div class="w-body"></div>`;
   el.querySelector('.w-name').textContent = w.data.title || t.name;
   const count = el.querySelector('.w-count');

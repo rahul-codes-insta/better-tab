@@ -53,7 +53,8 @@ A few ideas guide every decision:
 - Text turns dark automatically on light wallpapers so it stays readable
 - Night mode that dims everything for late evenings
 - Minimal look that hides the buttons until you point at them (**Settings → Advanced → Top bar**)
-- Choose what sits in the top bar, right on the page (**Settings → Top bar → Edit**). Add and Settings can sit there or in the app bar
+- **Edit** button in the bottom corner (or `Alt` + `E`): drag and resize the clock, search, app bar and widgets, reorder or remove apps and top buttons, and undo any of it. Turn the button off in **Settings → Top bar**
+- Choose what sits in the top bar, right on the page (**Settings → Top bar → Edit**), and drag the buttons into any order. Add and Settings can sit there or in the app bar
 - Right-click the wallpaper to add an app or widget, change the wallpaper or open Settings
 
 **3D Wallpaper Engine**
@@ -82,7 +83,7 @@ A few ideas guide every decision:
 - Gmail accounts: every Gmail account signed in on your browser, one click to each inbox
 - App folders that grow with your apps, or stay a compact square with the rest one click away
 - GitHub contributions, GitHub repo, GitLab and Jira
-- Snap to a grid or move freely, where you can drag a widget's corner to resize it (right-click → Appearance) and stack widgets; several sizes; each has its own small settings menu
+- Snap to a grid or move freely, where widgets can be any size and stack; drag a widget's corner to resize it; each has its own small settings menu
 
 **Notes**
 - A built-in notes app that opens over the page, with starred notes pinned to the top
@@ -165,7 +166,7 @@ Click **Remove** on BetterTab's card in `chrome://extensions`. This also deletes
 
 - **Add an app:** press **Add** (the plus) in the app bar and paste a link. The name and icon fill in by themselves.
 - **Edit an app:** right-click it to rename, change its icon, move it to another mode or remove it. Drag to reorder.
-- **Switch modes:** use the Chill / Work pills in the top-left corner. The round button beside them opens Planner; click it again to go back.
+- **Switch modes:** use the Chill / Work / Planner switch in the top-left corner. It stays there in the planner too, so a mode takes you back.
 - **Add a widget:** press **Add** and open the Widgets tab. Each one shows a preview; pick a size and press Add. Right-click a widget, or use its gear, for its settings.
 - **Change settings:** **Simple** has the everyday settings on one page: what shows on your page, the app bar, the clock, the top bar and search. **Advanced** has every setting, by section.
 - **Connect your calendar:** open **Settings → Calendar**, or press Connect in a calendar widget. You do it once and every calendar widget uses it.

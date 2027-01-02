@@ -15,8 +15,8 @@
 // 8×4 would cover the clock on a laptop, so the widest is 6×4.
 // A 2×2 is about a fifth of the window's height, and the gap is a tenth of that.
 // Widgets snap to the grid unless "Move widgets freely" is on in Settings. Moved freely, a widget can
-// be any size between its smallest and largest (the curved line at its corner while Appearance is open)
-// and the last one moved is on top. Switching between the two starts from where the widgets are.
+// be any size (the curved line at its corner, shown while you point at it) and the last one moved is
+// on top. On the grid the same line steps through the widget's fixed sizes. Switching between the two starts from where the widgets are.
 // api: { save(), setCount(text), settings(), apps, sample }
 //   sample: only in the Add screen's previews. Draw it instead of loading anything (widget-previews.js).
 import { builtIn } from '../widgets/index.js';
@@ -52,17 +52,22 @@ export const sizesOf = (type) => WIDGET_SIZES.filter(([id]) => (WIDGET_TYPES[typ
 const NEARLY = 0.85; // a widget takes on a fixed size's layout once it's nearly that big
 const freeSize = (w) => {
   const f = w.free;
-  return f && f.size === w.size && [f.w, f.h].every((n) => Number.isFinite(n) && n >= 1 && n <= 6) ? f : null;
+  return f && f.size === w.size && [f.w, f.h].every((n) => Number.isFinite(n) && n >= 0.5 && n <= 60) ? f : null;
 };
+const MIN_W = 150, MIN_H = 110; // px: the smallest a widget can be dragged
+/** Sizes dragged before 2.0 were kept in px (w.fw, w.fh). Turns them into w.free; true when there was one. */
+export function adoptOldSize(w, g) {
+  if (w.fw == null && w.fh == null) return false;
+  const { fw, fh } = w;
+  delete w.fw; delete w.fh;
+  if (!w.free && fw > 0 && fh > 0) w.free = { w: (fw + g.gap) / g.pitch, h: (fh + g.gapY) / g.pitchY, size: w.size };
+  return true;
+}
 function applySize(w) {
   if (LEGACY_SIZE[w.size]) w.size = LEGACY_SIZE[w.size];
   // Before sizes read columns × rows, "2x4" meant the wide size; those become 4x2 once.
   if (!w.sz) { if (w.size === '2x4') w.size = '4x2'; w.sz = 2; }
   if (!sizesOf(w.type).some(([id]) => id === w.size)) w.size = WIDGET_TYPES[w.type]?.size || sizesOf(w.type)[0][0];
-  if (w.free && typeof w.free === 'object') { // never past the widget's smallest and largest fixed sizes
-    const ids = sizesOf(w.type).map(([id]) => CELLS[id]);
-    ['w', 'h'].forEach((k, i) => { w.free[k] = Math.min(Math.max(w.free[k], Math.min(...ids.map((c) => c[i]))), Math.max(...ids.map((c) => c[i]))); });
-  }
   delete w.shape; // every widget is the soft shape now
   delete w.hideButtons; // settings live in the right-click menu
   return w.size;
@@ -99,13 +104,13 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   // The area widgets may occupy: below the mode switcher, above the cards and bar.
   const bounds = (opts) => (getBounds ? getBounds(opts) : { left: 8, top: 8, right: innerWidth - 8, bottom: innerHeight - 8 });
   function clampTo(x, y, w, h) {
-    const b = bounds();
+    const b = bounds({ whole: !gridOn() }); // free widgets: anywhere on screen
     return {
       x: Math.min(Math.max(b.left, x), Math.max(b.left, b.right - w)),
       y: Math.min(Math.max(b.top, y), Math.max(b.top, b.bottom - h)),
     };
   }
-  layer.innerHTML = '<div class="w-free"></div><div class="w-zone"></div>';
+  layer.innerHTML = '<div class="w-free"></div>';
   const free = layer.querySelector('.w-free');
   const mounted = new Map(); // id -> element
 
@@ -217,9 +222,6 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
       gridKey = key;
       cellsEl.style.cssText = `left:${left}px;top:${b.top}px;grid-template-columns:repeat(${across},${unit}px);grid-auto-rows:${unit}px;gap:${gapY}px ${gap}px`;
       cellsEl.innerHTML = '<span></span>'.repeat(across * down);
-      Object.assign(layer.querySelector('.w-zone').style, {
-        left: b.left + 'px', top: b.top + 'px', width: viewW + 'px', height: (b.bottom - b.top) + 'px',
-      });
     }
     paintScrollbar();
     return g;
@@ -456,7 +458,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     mounted.get(menuFor?.id)?.classList.remove('w-editing');
     menu.hidden = true;
     menuFor = null;
-    hideSizer();
+    syncSizer();
   }
   document.addEventListener('pointerdown', (e) => { if (!menu.contains(e.target) && !sizer.contains(e.target)) closeMenu(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
@@ -819,7 +821,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     layer.classList.toggle('grid-mode', gridOn());
     for (const w of list) enter(w, gridOn() ? 'grid' : 'free');
     if (gridOn()) return renderGrid(list);
-    grid(); // keeps the cell size current in free mode too
+    const cell = grid(); // keeps the cell size current in free mode too
     // Free mode has no edge stacks: anything still stacked gets its own spot once.
     const stacked = list.filter((x) => x.dock !== 'free');
     if (stacked.length) {
@@ -833,10 +835,12 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
       save();
     }
     const drawn = [];
+    let adopted = false;
     for (const w of list) {
       const el = mounted.get(w.id) || build(w);
       if (!el) continue;
       mounted.set(w.id, el);
+      if (adoptOldSize(w, cell)) adopted = true;
       el.classList.add('free');
       drawn.push(el);
       showSize(el, w);
@@ -846,6 +850,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     const spots = list.filter((w) => mounted.has(w.id)).map((w) => [mounted.get(w.id), spotOf(mounted.get(w.id), w)]);
     for (const [el, p] of spots) { el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; }
     syncSizer(); // back on top
+    if (adopted) save();
   }
 
   // Widgets already in their place aren't touched: putting one in again restarts what's moving in it.
@@ -873,7 +878,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   // last drawn in, so other modes' widgets change over when they're next shown.
   function enter(w, mode) {
     if (w.in && w.in !== mode) {
-      if (mode === 'grid') { delete w.free; delete w.gx; delete w.gy; }
+      if (mode === 'grid') { delete w.free; delete w.fw; delete w.fh; delete w.gx; delete w.gy; }
       else w.dock = 'grid'; // render() gives it the spot of its cell
     }
     w.in = mode;
@@ -916,7 +921,6 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
 
   function renderGrid(list) {
     let g = grid();
-    hideSizer();
     let changed = false;
     // Never on top of each other. If they still don't fit (e.g. this screen is smaller), the grid gets
     // wider and scrolls sideways.
@@ -952,6 +956,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     }
     putInOrder(drawn);
     cutEdges();
+    syncSizer();
     if (changed) save();
   }
 
@@ -1179,11 +1184,12 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   // A size set by hand, or nothing: the size class decides.
   function showSize(el, w) {
     const f = gridOn() ? null : freeSize(w);
-    el.style.width = f ? `calc(${f.w} * (var(--wu) + var(--wg)) - var(--wg))` : '';
-    el.style.height = f ? `calc(${f.h} * (var(--wu) + var(--wgy)) - var(--wgy))` : '';
+    // never larger than the window, e.g. after moving to a smaller screen
+    el.style.width = f ? `min(${f.w} * (var(--wu) + var(--wg)) - var(--wg), 100vw - 16px)` : '';
+    el.style.height = f ? `min(${f.h} * (var(--wu) + var(--wgy)) - var(--wgy), 100vh - 16px)` : '';
   }
 
-  // The curved line at the corner of the widget whose Appearance is open.
+  // The curved line at the corner of the widget you point at, or whose Appearance is open.
   // It sits just outside the widget, so it never covers what's in it.
   const sizer = document.createElement('button');
   sizer.type = 'button';
@@ -1191,6 +1197,19 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   sizer.title = 'Drag to resize';
   sizer.innerHTML = '<svg aria-hidden="true"><path class="grab"/><path class="line"/></svg>';
   let sizerFor = null, sizing = false;
+  let hovered = null, hoverTimer; // the widget pointed at
+  free.addEventListener('pointerover', (e) => {
+    clearTimeout(hoverTimer);
+    const id = e.target.closest('.widget')?.dataset.id; // none on the line itself: it stays
+    if (sizing || e.pointerType === 'touch' || !id || id === hovered) return;
+    hovered = id;
+    syncSizer();
+  });
+  // A moment to get from the widget to the line, which sits just outside it.
+  free.addEventListener('pointerleave', () => {
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => { hovered = null; syncSizer(); }, 300);
+  });
   // The fixed sizes a widget can have now: a folder keeps room for its apps, a compact one has a single size.
   function sizesNow(w) {
     if (!WIDGET_TYPES[w.type].dynamicSize) return sizesOf(w.type).map(([id]) => id);
@@ -1200,7 +1219,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   }
   function syncSizer() {
     if (menuFor && !menu.hidden && menuMode === 'settings') showSizer(mounted.get(menuFor.id));
-    else hideSizer();
+    else showSizer(mounted.get(hovered));
   }
   function hideSizer() {
     if (sizing) return;
@@ -1208,12 +1227,12 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     sizer.remove();
   }
   function showSizer(el) {
-    if (!el?.isConnected || gridOn() || el.classList.contains('dragging')) return hideSizer();
+    if (!el?.isConnected || el.classList.contains('dragging')) return hideSizer();
     const w = getList().find((x) => x.id === el.dataset.id);
     if (!w || sizesNow(w).length < 2) return hideSizer(); // only one size: nothing to drag
     if (sizerFor !== w.id || !sizing) {
       // Against the right side of the page there's nowhere to drag to, so it moves to the left corner.
-      sizer.classList.toggle('left', bounds().right - (el.offsetLeft + el.offsetWidth) < 24);
+      sizer.classList.toggle('left', !gridOn() && bounds().right - (el.offsetLeft + el.offsetWidth) < 24);
       sizer.setAttribute('aria-label', `Resize ${w.data.title || WIDGET_TYPES[w.type].name}`);
     }
     sizerFor = w.id;
@@ -1224,22 +1243,29 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     sizer.style.top = (el.offsetTop + el.offsetHeight - r) + 'px';
     if (free.lastElementChild !== sizer) free.append(sizer); // over every widget, so it can always be reached
   }
-  // Make w about pw × ph px, within its limits. `right` keeps its right side still instead of its left.
+  // On the grid: the fixed size nearest to pw × ph px, when there's room for it.
+  function stepTo(w, pw, ph) {
+    const g = grid(), a = (pw + g.gap) / g.pitch, d = (ph + g.gapY) / g.pitchY;
+    const off = (id) => Math.hypot(CELLS[id][0] - a, CELLS[id][1] - d);
+    const size = [...sizesNow(w)].sort((p, q) => off(p) - off(q))[0];
+    if (size !== w.size && resizeTo(w, size)) refresh(w);
+  }
+  // Make w about pw × ph px, no larger than the page. `right` keeps its right side still instead of its left.
   function sizeTo(w, pw, ph, box, right) {
-    const g = grid(), b = bounds();
+    if (gridOn()) return stepTo(w, pw, ph);
+    const g = grid(), b = bounds({ whole: true });
     const ids = sizesNow(w);
-    const most = (i) => Math.max(...ids.map((id) => CELLS[id][i]));
-    // px to cells, no larger than the page or the widget's largest fixed size
-    const cells = [
-      Math.min((Math.min(pw, right ? box.right - b.left : b.right - box.left) + g.gap) / g.pitch, most(0)),
-      Math.min((Math.min(ph, b.bottom - b.top) + g.gapY) / g.pitchY, most(1)),
+    const cells = [ // px to cells
+      (Math.min(pw, right ? box.right - b.left : b.right - box.left) + g.gap) / g.pitch,
+      (Math.min(ph, b.bottom - b.top) + g.gapY) / g.pitchY,
     ];
-    // Never smaller than one of its fixed sizes: the one closest to what was asked for.
+    // The fixed size closest to what was asked for. A folder is never smaller than it, so its apps fit.
     const short = (id) => CELLS[id].reduce((n, m, i) => n + Math.max(0, m - cells[i]), 0);
     const base = [...ids].sort((p, q) => short(p) - short(q))[0];
-    const [fw, fh] = CELLS[base].map((m, i) => Math.round(Math.max(m, cells[i]) * 1000) / 1000);
+    const least = WIDGET_TYPES[w.type].dynamicSize ? CELLS[base] : [(MIN_W + g.gap) / g.pitch, (MIN_H + g.gapY) / g.pitchY];
+    const [fw, fh] = least.map((m, i) => Math.round(Math.max(m, cells[i]) * 1000) / 1000);
     // The largest fixed size it nearly is gives the layout.
-    const size = ids.filter((id) => fw >= CELLS[id][0] * NEARLY && fh >= CELLS[id][1] * NEARLY).sort((p, q) => cellCount({ size: q }) - cellCount({ size: p }))[0];
+    const size = ids.filter((id) => fw >= CELLS[id][0] * NEARLY && fh >= CELLS[id][1] * NEARLY).sort((p, q) => cellCount({ size: q }) - cellCount({ size: p }))[0] || base;
     const changed = size !== w.size;
     w.size = size;
     if (fw === CELLS[size][0] && fh === CELLS[size][1]) delete w.free; // exactly a fixed size
@@ -1260,15 +1286,17 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
 
   sizer.addEventListener('pointerdown', (e) => {
     const w = getList().find((x) => x.id === sizerFor);
-    const el = mounted.get(sizerFor);
-    if (e.button !== 0 || !w || !el) return;
+    if (e.button === 0 && w) startSize(w, e, sizer.classList.contains('left'));
+  });
+  function startSize(w, e, right = false) {
+    const el = mounted.get(w.id);
+    if (!el) return;
     e.preventDefault();
     const pid = e.pointerId, box = el.getBoundingClientRect();
-    const right = sizer.classList.contains('left');
-    const before = { size: w.size, free: w.free, x: w.x, y: w.y };
+    const before = { size: w.size, free: w.free, x: w.x, y: w.y, gx: w.gx, gy: w.gy };
     const begin = () => {
       sizing = true;
-      toFront(w);
+      if (!gridOn()) toFront(w);
       render();
       showZones(true);
       document.body.classList.add('sizing-widget');
@@ -1309,7 +1337,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     addEventListener('pointerup', up);
     addEventListener('pointercancel', up);
     addEventListener('keydown', key, true);
-  });
+  }
   // With the keyboard: Tab to the line, then the arrow keys.
   sizer.addEventListener('keydown', (e) => {
     const step = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key];
@@ -1317,7 +1345,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     if (!step || !w || sizing) return;
     e.preventDefault(); e.stopPropagation();
     const box = mounted.get(w.id).getBoundingClientRect();
-    const by = grid().pitch / 4;
+    const by = grid().pitch * (gridOn() ? 2 : 1 / 4); // on the grid, one fixed size per press
     sizeTo(w, box.width + step[0] * by, box.height + step[1] * by, box, sizer.classList.contains('left'));
     save();
     if (menuFor === w) drawMenu(w);
@@ -1341,6 +1369,9 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     const w = getList().find((x) => x.id === el.dataset.id);
     if (!w) return;
     e.preventDefault();
+    openCtx(w, e);
+  });
+  function openCtx(w, e) {
     closeMenu();
     ctxFor = w;
     ctxAt = { clientX: e.clientX, clientY: e.clientY, pointerId: -1 };
@@ -1366,7 +1397,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     ctxMenu.style.left = Math.min(e.clientX, innerWidth - mw - 8) + 'px';
     ctxMenu.style.top = Math.max(8, Math.min(e.clientY, innerHeight - mh - 8)) + 'px';
     ctxMenu.querySelector('button').focus();
-  });
+  }
   ctxMenu.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     const act = btn?.dataset.act;
@@ -1488,7 +1519,40 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     return list.every((w) => w.gx == null || w.gy + cellsOf(w)[1] <= Math.max(2, rows));
   }
 
-  return { render, add, fitsAbove, overGrid,
+  /* ---------- edit mode (layout-edit.js): its frames hand the pointer and keys over ---------- */
+  const withId = (fn) => (id, ...args) => { const w = getList().find((x) => x.id === id); if (w && mounted.has(id)) fn(w, ...args); };
+  const editing = {
+    list: () => (layer.classList.contains('hidden-widgets') ? [] : getList().filter((w) => mounted.get(w.id)?.isConnected)
+      .map((w) => ({ id: w.id, el: mounted.get(w.id), label: w.data.title || WIDGET_TYPES[w.type].name, sizable: sizesNow(w).length > 1 }))),
+    lift: withId((w, e) => startMove(mounted.get(w.id), w, e)),
+    size: withId((w, e) => startSize(w, e)),
+    options: withId(openCtx),
+    remove: withId(remove),
+    nudge: withId((w, dx, dy, fine) => {
+      const el = mounted.get(w.id), g = grid();
+      if (gridOn()) {
+        const [cw, ch] = cellsOf(w), x = w.gx + dx, y = w.gy + dy;
+        if (!fitsAt(g, takenBy(getList(), w), x, y, cw, ch)) return;
+        const at = cellPx(g, { x, y });
+        Object.assign(w, { gx: x, gy: y, x: at.x / innerWidth, y: at.y / innerHeight });
+        render();
+      } else {
+        const r = el.getBoundingClientRect(), by = fine ? 1 : 10;
+        const p = clampTo(r.left + dx * by, r.top + dy * by, r.width, r.height);
+        w.x = p.x / innerWidth; w.y = p.y / innerHeight;
+        place(el, w);
+      }
+      save();
+    }),
+    grow: withId((w, dx, dy) => {
+      if (sizesNow(w).length < 2) return;
+      const box = mounted.get(w.id).getBoundingClientRect(), by = grid().pitch * (gridOn() ? 2 : 1 / 4);
+      sizeTo(w, box.width + dx * by, box.height + dy * by, box, false);
+      save();
+    }),
+  };
+
+  return { render, add, fitsAbove, overGrid, editing,
     /** Settings for a widget that's drawn outside this layer: w, the element to open beside, and how to draw it again. */
     openFor: (w, el, redraw) => { guests.set(w.id, { el, redraw }); openConnect(w); },
     closeMenu,

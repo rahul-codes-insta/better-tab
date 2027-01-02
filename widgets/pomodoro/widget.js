@@ -71,7 +71,7 @@ export default {
   description: 'Focus timer with breaks. A ring of small lines goes out as time passes.',
   icon: I.pomo,
   hideName: true, // the timer says what it is
-  theme: {}, themes: [['own', 'Dark'], ['white', 'White'], ['glass', 'Glass']],
+  theme: {}, themes: [['glass', 'Glass'], ['own', 'Dark'], ['white', 'White']],
   size: '2x2',
   sizes: ['2x2', '2x4', '4x2', '4x4'],
   create: () => ({ focus: 25, short: 5, long: 15, every: 4, chime: true, goal: 8 }),

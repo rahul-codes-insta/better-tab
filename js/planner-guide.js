@@ -14,7 +14,7 @@ const STEPS = [
   ['content', '.pl-page', 'corner', 'Content', 'Ideas move from left to right until they’re posted. Each one has its script inside.'],
   ['journal', '.pl-page', 'corner', 'Journal', 'A page for every day, for words, pictures and stickers.'],
   ['', '.pl-tools', 'under', 'Quick buttons', 'Focus timer, how today is going, themes and search. Search finds everything in the planner.'],
-  ['', '#plannerBtn', 'under', 'Back to your tab', 'This button closes the planner, and opens it again. To see all this once more, go to Settings, Quick start.'],
+  ['', '#plannerBtn', 'under', 'Back to your tab', 'The modes beside this take you back, and Planner opens it again. The switch is always up here. To see all this once more, go to Settings, Quick start.'],
 ];
 let stopNow = null;
 export const stopGuide = () => stopNow?.();

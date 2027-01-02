@@ -16,7 +16,6 @@ body.pl-light[data-tint="mono"] .pl-strip button:not(.sel) em i { background: co
 body:not(.pl-light)[data-tint="mono"], body:not(.pl-light) [data-tint="mono"] { --p-deep: #6c8fb0; --p-lime: #c3cf5c; --p-mint: #45c4a4; --p-peach: #ff9d45; --p-sky: #4fa8ee; --p-lilac: #9486f2; --p-yellow: #f5bd3d; --p-coral: #f56a48; --p-rose: #e25c7d; --p-grey: #a3adb9; --p-ink: #14161a; }
 /* light mode, piece by piece: what has its own colour or shadow elsewhere */
 body.pl-light[data-tint="mono"] .pl :is(h1, .pl-top p, .vb-name input) { text-shadow: none !important; }
-body.planner.pl-light[data-tint="mono"] #plannerBtn { background: var(--paper); color: rgb(var(--t-ink)); box-shadow: 0 0 0 1px rgba(var(--t-ink),.06), 0 6px 22px rgba(var(--t-ink),.045); }
 body.pl-light[data-tint="mono"] .pl-now { background: var(--hue-mono); box-shadow: 0 0 0 1px rgba(var(--t-ink),.14); }
 body.pl-light[data-tint="mono"] .pl-apps .tile { box-shadow: 0 3px 10px rgba(var(--t-ink),.12); }
 body.pl-light[data-tint="mono"] .pl-apps .tile::after { box-shadow: inset 0 0 0 .5px rgba(var(--t-ink),.1); }

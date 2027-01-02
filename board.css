@@ -30,7 +30,7 @@
 .vb-pats .p-lines { background-image: linear-gradient(rgba(var(--ink-rgb),.3) 1px, transparent 1px); }
 /* all over the tab */
 .pl-side, .pl-tools { transition: opacity .3s ease, visibility .3s; }
-.vb-cover :is(.pl-side, .pl-tools), body.vb-whole #plannerBtn { opacity: 0 !important; visibility: hidden; pointer-events: none; }
+.vb-cover :is(.pl-side, .pl-tools), body.vb-whole #profiles { opacity: 0 !important; visibility: hidden; pointer-events: none; }
 .pl.vb-full .pl-main { padding: 0; overflow: hidden; }
 .vb-full .pl-page { gap: 0; }
 .vb-full .vb { border-radius: 0; animation: none !important; box-shadow: none; }

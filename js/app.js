@@ -36,6 +36,8 @@ import { wallFacts, keptColors } from './wall-facts.js';
 import { frostOf, freeze, thaw } from './still-glass.js';
 import { holdClock, changeClock } from './clock-glide.js';
 import { isFinished, shouldLook, nextOnPrime, nextOnNetflix, nextOnHotstar } from './watch-next.js';
+import { inOrder, reorderSome } from './logic.js';
+import { initLayoutEdit, startLayoutEdit, stopLayoutEdit, isEditing, isDragging, setUndo } from './layout-edit.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
 
 // Built-in apps: tiles like any other, opening an overlay on this page (newtab.html#notes, #todo, #scripts).
@@ -70,6 +72,8 @@ const DEFAULT_SETTINGS = {
   nightButton: true,       // top bar: show the night mode button
   topAdd: false,           // the Add button sits at the top right instead of in the app bar
   topSettings: false,      // the Settings button, likewise
+  editButton: true,        // the Edit button in the bottom-right corner
+  topOrder: [],            // the top-right buttons' order, by id; empty: as in TOP_BUTTONS, then TOP_CONTROLS
   minimalUI: false,        // hide the top bar until the mouse is over it
   laterMenu: true,         // "Save for later" in the right-click menu on websites (background.js)
   searchOn: true,          // search bar above the bar / Keep watching
@@ -93,6 +97,15 @@ const DEFAULT_SETTINGS = {
   clockCustom: '#ffb36b',  // the colour picker's choice
   wallBlur: 0,             // 0–20: how much the wallpaper is blurred
   clockFade: 0,            // 0–100: how much the clock fades out toward its bottom
+  dockPos: 4,              // app bar + search: height above the bottom edge, % of the window
+  dockAlign: 'center',     // 'left' | 'center' | 'right'
+  searchPlace: 'above',    // search 'above' or 'below' the app bar, or 'own': its own place
+  searchPos: 40,           // with its own place: height above the bottom edge, % of the window
+  searchAlign: 'center',   // with its own place: 'left' | 'center' | 'right' | 'free' (moved on screen: searchX)
+  searchX: 50,             // 'free': the search's centre, % across the window
+  searchScale: 100,        // % size of the search (edit mode)
+  dockX: 50,               // dockAlign 'free': the app bar's centre, % across the window
+  clockDX: 0,              // the clock moved sideways (edit mode), % of the window width
 };
 
 // Services that can show a "Keep watching" card. To add one: a content-script
@@ -125,7 +138,7 @@ const TOP_CONTROLS = [
 // The clock belongs to the wallpaper on each mode. profile.wallClocks[wallpaperId] keeps
 // position (`top`), the CLOCK_KEYS, and whether the date shows. Switching pictures
 // restores that picture's clock instead of carrying the last one over.
-const CLOCK_KEYS = ['clock24', 'clockMini', 'clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockFade'];
+const CLOCK_KEYS = ['clock24', 'clockMini', 'clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockFade', 'clockDX'];
 const activeOf = (st) => st.profiles.find((p) => p.id === st.activeProfile);
 const wallKey = (p) => p?.wallpaper || 'builtin';
 function clockDefaults(id) {
@@ -275,20 +288,41 @@ function applyAllSettings() {
   syncAdvanced();
 }
 
-/** Add and Settings each sit in the app bar, or at the top right with Settings in the corner. */
+// The search box lives in the bar's column, or in its own row (#searchWrap) when it has its own place.
+// Looks its elements up itself: applyTypeStyle can run before the rest of this file has.
+function placeSearch(free) {
+  const search = document.getElementById('search'), stack = document.getElementById('dockStack');
+  let wrap = document.getElementById('searchWrap');
+  if (!wrap && free) {
+    wrap = document.createElement('div');
+    wrap.id = 'searchWrap';
+    wrap.className = 'search-wrap';
+    document.body.append(wrap);
+  }
+  const home = free ? wrap : stack;
+  if (!search || !home || search.parentElement === home) return;
+  if (free) wrap.append(search); else stack.prepend(search);
+}
+/** Every top-right button, in the order chosen with Settings → Top bar → Edit. */
+function topInOrder() {
+  const all = [...TOP_BUTTONS, ...TOP_CONTROLS];
+  return inOrder(all.map((b) => b.id), state.settings.topOrder).map((id) => all.find((b) => b.id === id));
+}
+/** Add and Settings each sit in the app bar, or at the top right among the other buttons. */
 function placeControls() {
   const bar = $('.dock-fixed'), top = $('.top-actions');
   const up = TOP_CONTROLS.filter((c) => state.settings[c.setting]);
   document.body.classList.toggle('top-controls', up.length === TOP_CONTROLS.length); // none left in the app bar
   document.body.classList.toggle('top-control', up.length === 1);
-  for (const [home, list] of [[top, up], [bar, TOP_CONTROLS.filter((c) => !up.includes(c)).reverse()]]) {
-    const btns = list.map((c) => $(c.button));
-    const there = [...home.children].filter((el) => TOP_CONTROLS.some((c) => el.matches(c.button)));
+  for (const [home, list] of [[top, topInOrder().filter((b) => !TOP_CONTROLS.includes(b) || up.includes(b))], [bar, TOP_CONTROLS.filter((c) => !up.includes(c)).reverse()]]) {
+    const btns = list.map((c) => $(c.button)).filter(Boolean);
+    const there = [...home.children].filter((el) => [...TOP_BUTTONS, ...TOP_CONTROLS].some((c) => el.matches(c.button)));
     if (btns.length === there.length && btns.every((b, i) => b === there[i])) continue;
-    for (const b of btns) b.className = home === top ? 'round-btn' : 'tile util';
+    for (const c of TOP_CONTROLS) if (list.includes(c)) $(c.button).className = home === top ? 'round-btn' : 'tile util';
     home.append(...btns);
   }
 }
+document.addEventListener('topbar-button', () => { if (state) placeControls(); });
 
 function applyTypeStyle() {
   const st = state.settings, root = document.documentElement.style;
@@ -302,10 +336,44 @@ function applyTypeStyle() {
   document.body.classList.toggle('clock-mini', !!st.clockMini);
   for (const b of TOP_BUTTONS) document.body.classList.toggle(`top-${b.id}`, st[b.setting] !== false);
   document.body.classList.toggle('minimal', !!st.minimalUI);
+  document.body.classList.toggle('edit-btn', st.editButton !== false);
   placeControls();
+  // Where the app bar and search sit (Settings → App bar). High up, menus open downward instead.
+  const pos = Math.min(80, Math.max(2, Number(st.dockPos ?? 4)));
+  root.setProperty('--dock-bottom', pos === DEFAULT_SETTINGS.dockPos ? '4.2vh' : pos + 'vh'); // the default: where it always was
+  document.body.classList.toggle('dock-high', pos > 45);
+  const side = (v) => (['left', 'right', 'free'].includes(v) ? v : 'center');
+  root.setProperty('--dock-x', Math.min(97, Math.max(3, Number(st.dockX ?? 50))));
+  root.setProperty('--search-x', Math.min(97, Math.max(3, Number(st.searchX ?? 50))));
+  root.setProperty('--search-scale', Math.min(160, Math.max(70, Number(st.searchScale ?? 100))) / 100);
+  root.setProperty('--clock-dx', Math.min(45, Math.max(-45, Number(st.clockDX ?? 0))));
+  document.body.dataset.dockAlign = side(st.dockAlign);
+  document.body.classList.toggle('search-below', st.searchPlace === 'below');
+  // Search in its own place: moved out of the bar's column into its own fixed row.
+  const free = st.searchPlace === 'own';
+  const spos = Math.min(85, Math.max(2, Number(st.searchPos ?? 40)));
+  root.setProperty('--search-bottom', spos + 'vh');
+  document.body.dataset.searchAlign = side(st.searchAlign);
+  document.body.classList.toggle('search-free', free);
+  document.body.classList.toggle('search-high', free ? spos > 45 : pos > 45); // its results open downward
+  placeSearch(free);
   applyClockColor();
   if (typeof updateArrows === 'function') requestAnimationFrame(updateArrows);
   if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
+}
+/** The Edit button keeps to the corner, or sits just above the app bar or search when they reach into it. */
+function placeEditBtn() {
+  const b = $('#editBtn'), gap = 12;
+  b.style.bottom = '';
+  let r = b.getBoundingClientRect();
+  if (!r.width) return;
+  const parts = ['#dock', '#search', '#continue'].map((s) => $(s)?.getBoundingClientRect()).filter((x) => x?.width);
+  for (let i = 0; i < parts.length; i++) { // above one, it may meet the next
+    const hit = parts.find((x) => x.left < r.right + gap && x.right > r.left - gap && x.top < r.bottom && x.bottom > r.top);
+    if (!hit) break;
+    b.style.bottom = `${Math.min(innerHeight - r.height - 90, innerHeight - hit.top + gap)}px`;
+    r = b.getBoundingClientRect();
+  }
 }
 
 /* ============================ state ============================ */
@@ -382,6 +450,7 @@ let saveTimer = null;
 let selfWrite = false;
 function save() {
   stashClock();
+  if (isEditing()) noteEdit();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
     selfWrite = true;
@@ -452,7 +521,7 @@ const modesOn = () => state.settings.modesOn !== false;
 /** Planner is a page over the last mode, not a mode with its own apps and widgets. */
 const plannerIsOn = () => !!state?.planner.on && plannerShown();
 const plannerShown = () => modesOn() && state.settings.plannerOn !== false;
-const PLANNER_ICON = '<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M6.5 5h11A2.5 2.5 0 0 1 20 7.5v10a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-10A2.5 2.5 0 0 1 6.5 5zM8.5 3v3.5M15.5 3v3.5M8.3 13.3l2.4 2.4 5-5"/></svg>';
+const PLANNER_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M6.5 5h11A2.5 2.5 0 0 1 20 7.5v10a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-10A2.5 2.5 0 0 1 6.5 5zM8.5 3v3.5M15.5 3v3.5M8.3 13.3l2.4 2.4 5-5"/></svg>';
 // Per-mode switches: the search bar and Keep watching can be hidden in one mode and shown in another.
 const searchShown = () => profile().showSearch !== false;
 const watchShown = () => profile().showWatch !== false;
@@ -469,38 +538,79 @@ function renderProfiles() {
     b.title = `${p.name} mode`;
     b.dataset.mode = p.id;
     b.addEventListener('pointerenter', () => { if (p.id !== state.activeProfile) warmWallpaper(p.id); }, { once: true });
-    b.setAttribute('aria-pressed', String(p.id === state.activeProfile));
-    b.addEventListener('click', () => {
-      // Small window: the switch is one round button; tapping it opens the full switch first.
-      if (document.body.classList.contains('tb-compact') && !nav.classList.contains('open')) {
-        nav.classList.add('open');
-        moveThumb(false);
-        return;
-      }
-      const folds = nav.classList.contains('open'); // back to one round button: the pill is just there
-      nav.classList.remove('open');
-      switchMode(p.id);
-      if (folds) moveThumb(false);
-    });
+    b.addEventListener('click', () => pickPart(() => goMode(p.id)));
     nav.append(b);
   }
-  drawPlannerBtn();
+  nav.append(plannerBtn);
+  nav.classList.toggle('many', state.profiles.length > 2);
+  plannerBtn.hidden = !plannerShown();
+  markMode();
   moveThumb(false);
   document.fonts?.ready.then(() => { moveThumb(false); fitTopbar(); }); // widths settle once Inter loads
   fitTopbar();
 }
 
-/** The round button beside the mode switch. */
-function drawPlannerBtn() {
-  const on = plannerIsOn(), name = on ? 'Close planner' : 'Planner';
-  plannerBtn.hidden = !plannerShown();
-  plannerBtn.setAttribute('aria-pressed', String(on));
-  plannerBtn.title = name;
-  plannerBtn.setAttribute('aria-label', name);
+/** A part of the switch was clicked. */
+function pickPart(go) {
+  const nav = $('#profiles');
+  // Small window: the switch is one round button; tapping it opens the full switch first.
+  if (document.body.classList.contains('tb-compact') && !nav.classList.contains('open')) {
+    nav.classList.add('open');
+    moveThumb(false);
+    return;
+  }
+  const folds = nav.classList.contains('open'); // back to one round button: the pill is just there
+  nav.classList.remove('open');
+  go();
+  if (folds) moveThumb(false);
+}
+/** The switch changes shape between the page and the planner: its parts glide to their new places. */
+function morphSwitch(change) {
+  const nav = $('#profiles'), parts = [...nav.children], was = parts.map((el) => el.getBoundingClientRect()), from = nav.getBoundingClientRect();
+  change();
+  if (reducedMotion() || nav.hidden) return;
+  const to = nav.getBoundingClientRect(), opts = { duration: 380, easing: GLIDE };
+  if (from.width !== to.width) nav.animate([{ width: `${from.width}px` }, { width: `${to.width}px` }], opts);
+  parts.forEach((el, i) => {
+    const now = el.getBoundingClientRect();
+    if (!now.width || !was[i].width) return;
+    const dx = (was[i].left - from.left) - (now.left - to.left);
+    if (el.matches('.pill-thumb')) el.animate([{ width: `${was[i].width}px`, transform: `translateX(${was[i].left - from.left - nav.clientLeft}px)` }, {}], opts);
+    else if (Math.abs(dx) > 0.5) el.animate([{ translate: `${dx}px 0` }, {}], opts);
+  });
 }
 const plannerBtn = $('#plannerBtn');
-plannerBtn.innerHTML = PLANNER_ICON;
-plannerBtn.addEventListener('click', () => { if (switching) plannerNext = !plannerNext; else setPlanner(!plannerIsOn()); });
+plannerBtn.innerHTML = PLANNER_ICON + '<span>Planner</span>';
+plannerBtn.title = 'Planner';
+plannerBtn.dataset.mode = 'planner';
+plannerBtn.addEventListener('click', () => pickPart(goPlanner));
+let picked = 0, leaving = null; // the last click on the switch; the mode the planner is being left for
+async function goMode(id) {
+  const turn = ++picked;
+  plannerNext = false;
+  if (turning) {
+    leaving = id;
+    markMode();
+    await turned;
+    if (turn !== picked) return;
+  }
+  if (!plannerIsOn()) { leaving = null; switchMode(id); return; }
+  leaving = id;
+  markMode();
+  if (switching || id !== state.activeProfile) { // the other mode is laid out under the planner, which then leaves
+    await switchMode(id);
+    while (switching) await wait(20);
+  }
+  if (turn !== picked) return;
+  await setPlanner(false);
+  if (turn === picked) { leaving = null; markMode(); }
+}
+function goPlanner() {
+  picked++;
+  leaving = null;
+  if (switching && !plannerIsOn()) plannerNext = true; else if (!plannerIsOn()) setPlanner(true);
+  markMode();
+}
 const plannerMenu = createMenu('plannerMenu', 'Planner', [
   { label: 'Hide planner', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l16 16M10 6.3A9.6 9.6 0 0 1 12 6c5.5 0 8.5 6 8.5 6a14 14 0 0 1-2.6 3.3M6.3 7.8A13.6 13.6 0 0 0 3.5 12s3 6 8.5 6a8.6 8.6 0 0 0 3.7-.8M10 10a2.9 2.9 0 0 0 4 4"/></svg>', run: () => showPlannerBtn(false) },
   'Bring it back in Settings',
@@ -513,7 +623,7 @@ function showPlannerBtn(on) {
   if (on) state.settings.modesOn = true; // it sits beside the mode switch
   save(); renderProfiles(); syncAdvanced(); settingsUI.refresh();
 }
-let turning = false; // on the way between the page and the planner
+let turning = false, turned = null; // on the way between the page and the planner; resolves when it's there
 /** Planner on or off. It lies over the mode you were in, so off is back to that one. Clicked again on the way: it turns round when it's there. */
 async function setPlanner(on, { keep = true } = {}) {
   state.planner.on = on;
@@ -525,63 +635,69 @@ async function setPlanner(on, { keep = true } = {}) {
     if (sdlg.open) closeSettings();
   }
   if (keep) save();
+  markMode();
   if (turning) return;
   turning = true;
+  let there;
+  turned = new Promise((r) => { there = r; });
   try {
     while (plannerIsOn() !== document.body.classList.contains('planner')) await (plannerIsOn() ? toPlanner() : fromPlanner());
-  } finally { turning = false; }
+  } finally { turning = false; there(); }
 }
-// One leaves, then the other comes. What takes time (drawing the planner, laying the page out again) is done
-// unseen while the first one fades: fades and slides run by themselves, so it never makes them stutter.
-const topParts = () => [...$('.time').children, ...$('.top-actions').children, $('#profiles'), plannerBtn];
-const fadeOut = (els) => { // the planner's button too: it's never seen moving to its other place
+// One leaves while the other comes: they overlap, so there's never an empty page in between. What takes time
+// (drawing the planner, laying the page out again) is done unseen, before the other one shows.
+const topParts = () => [...$('.time').children, ...$('.top-actions').children]; // not the switch: that one stays
+const fadeOut = (els) => {
   const all = reducedMotion() ? [] : els.map((el) => el.animate([{}, { opacity: 0 }], { duration: OUT, easing: 'ease-out', fill: 'forwards' }));
   return () => all.forEach((a) => a.cancel());
 };
 const underWay = () => Promise.race([new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); }), wait(80)]); // the fade is on screen
 const unhidePage = () => { for (const el of [$('.dock-wrap'), widgetLayer]) el.classList.remove('mode-out'); };
 async function toPlanner() {
+  stopLayoutEdit();
+  const drawn = planner.show(); // over the page, still unseen
   freeze(widgetLayer, await soon(stillGlass(), 30));
+  await soon(drawn, 150); // the page stays until there's something to show, but a click is never left without an answer
   const back = fadeOut(topParts()), gone = pageOut();
   await underWay();
-  await Promise.all([planner.show(), gone]);
-  document.body.classList.add('planner'); // from here on the page itself is hidden
-  back(); unhidePage();
-  fitTopbar(); drawPlannerBtn(); placePlannerBtn(); syncTypeFirst();
+  await drawn;
   planner.come();
-  comeIn(plannerBtn, { opacity: 0 }, 60, 300);
+  await gone;
+  morphSwitch(() => {
+    document.body.classList.add('planner'); // from here on the page itself is hidden
+    back(); unhidePage();
+    fitTopbar();
+  });
+  syncTypeFirst();
   setTimeout(() => { if (plannerIsOn() && !turning) widgets.reset(); }, 700); // out of sight: the page's own widgets stop
 }
-/** The planner leaves as one: its bar, page, tools and button all go down together while it fades. */
+/** The planner leaves as one: its bar, page and tools all go down together while it fades. */
 const SINK = { duration: 240, easing: 'cubic-bezier(.4, 0, .7, .6)', fill: 'forwards' }; // as the fade of .pl in planner.css
 function sinkPlanner() {
-  const all = reducedMotion() ? [] : [...$('#planner').children, plannerBtn].map((el) => {
+  const all = reducedMotion() ? [] : [...$('#planner').children].map((el) => {
     const [x = '0px', y = '0px'] = getComputedStyle(el).translate.replace('none', '').split(' ').filter(Boolean);
-    return el.animate([{ translate: `${x} ${y}` }, { translate: `${x} calc(${y} + 40px)`, ...(el === plannerBtn && { opacity: 0 }) }], SINK);
+    return el.animate([{ translate: `${x} ${y}` }, { translate: `${x} calc(${y} + 40px)` }], SINK);
   });
   return () => all.forEach((a) => a.cancel());
 }
 async function fromPlanner() {
-  plannerBtn.style.transform = getComputedStyle(plannerBtn).transform; plannerBtn.style.setProperty('animation', 'none', 'important'); // tied to the page's scrolling, it would fade in jerks
   const back = sinkPlanner(), gone = planner.hide(), glass = stillGlass();
+  const half = wait(reducedMotion() ? 0 : OUT); // the planner is half gone by then
   await underWay();
   widgets.reset();
-  await gone;
+  await half;
   document.body.classList.add('arriving'); // the page is laid out unseen, its buttons too, until it comes in
-  document.body.classList.remove('planner');
-  Object.assign(plannerBtn.style, { translate: '', transform: '', animation: '' });
-  back();
-  fitTopbar(); drawPlannerBtn(); syncTypeFirst();
+  morphSwitch(() => { document.body.classList.remove('planner'); fitTopbar(); });
+  syncTypeFirst();
   updateWidgetBounds();
   freeze(widgetLayer, await soon(glass, 60));
   document.body.classList.remove('arriving');
   pageIn({ quick: true });
   for (const el of topParts()) comeIn(el, { opacity: 0 }, 0, 300);
+  await gone; // the planner has faded all the way
+  back();
   setTimeout(() => { if (!turning && !switching) thaw(widgetLayer); }, 540);
 }
-/** In the planner its button sits beside the planner's bar. */
-let plannerBtnX = 0;
-function placePlannerBtn() { if (document.body.classList.contains('planner')) plannerBtn.style.translate = `${plannerBtnX - plannerBtn.offsetLeft}px`; }
 /** What planner mode shows was changed somewhere else: another tab, or Settings. */
 function syncPlanner() {
   const on = plannerIsOn(), was = document.body.classList.contains('planner');
@@ -598,17 +714,17 @@ const TB_CLASSES = ['tb-compact', 'tb-no-date', 'tb-no-tabs', 'tb-no-gapps', 'tb
 function fitTopbar() {
   const body = document.body, nav = $('#profiles'), time = $('.time');
   if (!state || !time) return;
+  placeEditBtn();
   nav.classList.remove('open');
   body.classList.remove(...TB_CLASSES);
-  if (body.classList.contains('planner')) return; // the planner has its own bar
+  if (body.classList.contains('planner')) { body.classList.toggle('tb-compact', innerWidth < 900); moveThumb(false); return; } // the planner's bar is narrow then
   if (body.classList.contains('tb-edit')) { moveThumb(false); return; } // being edited: every button shows, and they wrap
   const W = innerWidth, pad = 26, room = 16, btn = 44, btnGap = 10;
   const mini = body.classList.contains('clock-mini');
   const navOn = !nav.hidden;
-  const more = plannerBtn.hidden ? 0 : plannerBtn.offsetWidth + 10;
-  const fullNav = navOn ? nav.offsetWidth + more : 0;
+  const fullNav = navOn ? nav.offsetWidth : 0;
   body.classList.add('tb-compact');
-  const smallNav = navOn ? nav.offsetWidth + more : 0;
+  const smallNav = navOn ? nav.offsetWidth : 0;
   body.classList.remove('tb-compact');
   // the small clock's width with and without the date
   const span = (els) => {
@@ -636,6 +752,7 @@ function fitTopbar() {
   moveThumb(false);
 }
 addEventListener('resize', () => fitTopbar());
+new ResizeObserver(() => requestAnimationFrame(placeEditBtn)).observe($('#dockStack')); // the app bar grew, or Keep watching came
 document.addEventListener('pointerdown', (e) => {
   const nav = $('#profiles');
   if (nav.classList.contains('open') && !nav.contains(e.target)) nav.classList.remove('open');
@@ -666,22 +783,25 @@ function glideDockWidth(fromW) {
 const GLIDE = 'cubic-bezier(.32, .72, 0, 1)';
 function comeIn(el, from, delay = 0, duration = 540) { if (!reducedMotion()) el?.animate([from, {}], { duration, delay, easing: GLIDE, fill: 'backwards' }); }
 const belowPage = () => `0 ${$('.dock-wrap').offsetHeight + innerHeight * 0.05}px`;
-function pageIn({ quick = false } = {}) { // quick: switching modes
+function pageIn({ quick = false, way = 0 } = {}) { // quick: switching modes; way: 1 to a mode further right in the switch, -1 further left
   const time = quick ? 360 : 540;
-  for (const el of [continueEl, dock]) comeIn(el, { translate: belowPage() }, 0, time);
+  comeIn(continueEl, { translate: belowPage() }, 0, time);
+  comeIn(dock, way ? { opacity: 0, translate: `${way * SLIDE}px 0` } : { translate: belowPage() }, 0, time);
   comeIn($('.sr-bar'), { opacity: 0 }, 80, 280);
   const all = [...widgetLayer.querySelectorAll('.widget')], step = quick ? Math.min(18, 140 / all.length) : Math.min(35, 380 / all.length); // a full page takes no longer than a few
-  all.forEach((el, i) => comeIn(el, { opacity: 0, translate: '0 34px', scale: '.96' }, (quick ? 0 : 60) + i * step, time));
+  all.forEach((el, i) => comeIn(el, way ? { opacity: 0, translate: `${way * SLIDE}px 0` } : { opacity: 0, translate: '0 34px', scale: '.96' }, (quick ? 0 : 60) + i * step, time));
 }
 const OUT = 140; // ms
+const SLIDE = 70; // px, how far a mode moves to the side: the same way as the white pill
 /** And out, the other way. Resolves when it's gone; it stays unseen until .mode-out is taken off. */
-async function pageOut() {
+async function pageOut(way = 0) {
   const parts = [$('.dock-wrap'), widgetLayer], off = { duration: OUT, easing: 'cubic-bezier(.45, 0, .75, .6)', fill: 'forwards' };
   if (parts[0].classList.contains('mode-out')) return;
   const moves = reducedMotion() ? [] : [
-    ...[continueEl, dock].map((el) => el.animate([{}, { translate: belowPage() }], off)),
+    continueEl.animate([{}, { translate: belowPage() }], off),
+    dock.animate([{}, way ? { opacity: 0, translate: `${-way * SLIDE}px 0` } : { translate: belowPage() }], off),
     $('.sr-bar').animate([{}, { opacity: 0 }], off),
-    widgetLayer.animate([{}, { opacity: 0, translate: '0 24px' }], off),
+    widgetLayer.animate([{}, { opacity: 0, translate: way ? `${-way * SLIDE}px 0` : '0 24px' }], off),
   ];
   await wait(moves.length ? OUT : 0);
   for (const el of parts) el.classList.add('mode-out');
@@ -690,8 +810,7 @@ async function pageOut() {
 /** Have a mode's picture ready before it's shown. */
 function warmWallpaper(id) {
   const wall = state.profiles.find((p) => p.id === id)?.wallpaper || 'builtin', pick = BUILTINS[wall];
-  for (const src of [pick?.bg, pick?.fg]) if (src) { const im = new Image(); im.src = src; im.decode().catch(() => {}); }
-  factsOf(wall);
+  return Promise.all([factsOf(wall), ...[pick?.bg, pick?.fg].map((src) => { if (!src) return null; const im = new Image(); im.src = src; return im.decode().catch(() => {}); })]);
 }
 /** What's known about a wallpaper (js/wall-facts.js), saved ones included. */
 const wallKeyOf = (wall, rec) => (BUILTINS[wall] || !rec ? wall : `${wall}:${rec.bg.size}:${rec.fg?.size}`);
@@ -707,12 +826,21 @@ async function stillGlass(wall = shownWall) {
   return frostOf(wall, await factsOf(wall), { night: !!state.settings.night, blur: +state.settings.wallBlur || 0 });
 }
 const soon = (p, ms) => Promise.race([p, wait(ms).then(() => null)]); // the switch never waits long for it
-const markMode = (id) => { for (const b of $('#profiles').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === id)); moveThumb(); };
+/** The pill goes to where you're going: a mode, or Planner. */
+function markMode(id = state.activeProfile) {
+  const to = leaving || (plannerNext || plannerIsOn() ? 'planner' : id);
+  for (const b of $('#profiles').querySelectorAll('button')) {
+    b.setAttribute('aria-pressed', String(b.dataset.mode === to));
+    b.classList.toggle('cur', b.dataset.mode === state.activeProfile);
+  }
+  moveThumb();
+}
 
 let nextMode = null, plannerNext = false; // clicked while another switch was still going
 async function switchMode(id) {
   if (switching) { nextMode = id; markMode(id); return; }
   if (id === state.activeProfile || turning) return;
+  stopLayoutEdit();
   switching = true;
   nextMode = null;
   setDrawer(false);
@@ -724,16 +852,19 @@ async function switchMode(id) {
   document.body.dataset.mode = id;
   markMode(id);
   save();
-  warmWallpaper(id);
-  // Order: everything leaves, the new mode is laid out unseen, and then it all comes in. Nothing waits for
-  // the new wallpaper: it's being read from the click on, and blends in as soon as it's ready.
+  const at = (x) => state.profiles.findIndex((p) => p.id === x), way = Math.sign(at(id) - at(prev));
+  const warm = warmWallpaper(id);
+  // Order: everything leaves, the new mode is laid out unseen, and then it all comes in. The pill answers the
+  // click at once; the page stays a moment longer if the new wallpaper isn't read yet, so it's never left empty.
   // The old clock fades away, then the new one appears.
   // Widgets have still glass until it's over, so nothing is blurred again while they move.
   const turn = ++switchTurn;
+  const under = plannerIsOn(); // nobody sees it: no moves
   const time = $('.time');
   const glass = stillGlass(profile().wallpaper || 'builtin'); // the new mode's
   freeze(widgetLayer, await soon(stillGlass(), 30));
-  await pageOut();
+  await soon(warm, 250);
+  if (!under) await pageOut(way);
   document.documentElement.classList.add('mode-moving');
   const clock = holdClock(time);
   time.style.animation = 'none'; // its entrance is for new tabs and new wallpapers
@@ -762,7 +893,7 @@ async function switchMode(id) {
     changeClock(clock);
     requestAnimationFrame(() => { if (turn === switchTurn) document.documentElement.classList.remove('mode-moving'); });
   }
-  if (nextMode && nextMode !== id) { switchMode(nextMode); return; } // straight on to that one
+  if (nextMode && nextMode !== id) return switchMode(nextMode); // straight on to that one
   nextMode = null;
   if (plannerNext) {
     plannerNext = false;
@@ -770,7 +901,8 @@ async function switchMode(id) {
     return;
   }
   unhidePage();
-  pageIn({ quick: true });
+  if (under) { await soon(Promise.all([wallTurn, glass]), 350); return; } // the planner covers it until its wallpaper is in place
+  pageIn({ quick: true, way });
   await Promise.all([blended, wait(540)]); // the wallpaper has blended and the widgets are in
   if (turn === switchTurn && !turning) thaw(widgetLayer);
 }
@@ -793,6 +925,13 @@ function applyNight() {
   document.body.classList.toggle('night', !!state.settings.night);
   $('#nightBtn').setAttribute('aria-pressed', String(!!state.settings.night));
 }
+// Alt + E: edit mode on and off. By key position (e.code), so it works on any keyboard layout.
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyE' || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || !state) return;
+  if (document.querySelector('dialog[open]') || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  e.preventDefault();
+  if (isEditing()) stopLayoutEdit(); else startLayoutEdit();
+});
 $('#nightBtn').addEventListener('click', () => {
   state.settings.night = !state.settings.night;
   applyNight();
@@ -838,6 +977,7 @@ function tileFor(app) {
   }, { once: false });
   a.append(img);
   if (!app.icon || inflight.has(app.id)) a.classList.add('loading');
+  if (isEditing()) a.append(tileX());
   return a;
 }
 
@@ -931,7 +1071,7 @@ async function renderDock() {
     play(before, tiles(), { key: tileKey });
   }
   for (const app of apps) if (needsIcon(app)) queueIcon(app);
-  planner.apps();
+  if (!leaving) planner.apps(); // on its way out it keeps the apps it has
 }
 
 function refreshTile(app) {
@@ -1204,10 +1344,13 @@ menu.addEventListener('click', async (e) => {
 async function removeApp(app) {
   const p = profile();
   p.apps = p.apps.filter((a) => a !== app);
-  iconCache.delete(app.id);
-  await store.remove('icon:' + app.id);
+  if (isEditing()) goneApps.add(app.id); else dropIcon(app.id);
   save();
   renderDock();
+}
+function dropIcon(id) {
+  iconCache.delete(id);
+  store.remove('icon:' + id);
 }
 
 /* ============================ add / edit dialog ============================ */
@@ -1796,6 +1939,7 @@ $('#addBtn').addEventListener('click', () => openAddSheet());
 
 const sdlg = $('#settingsDialog');
 const ICON = {
+  layout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg>',
   widgets: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/></svg>',
   wallpaper: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18l6-8 4 5 2.5-3L21 18z"/><circle cx="16.5" cy="7" r="1.6"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>',
@@ -1887,7 +2031,7 @@ const SETTINGS = [
           },
         ],
       },
-      { type: 'buttons', buttons: [{ label: 'Reset clock', onClick: resetClock }] },
+      { type: 'buttons', buttons: [{ label: 'Edit on screen', onClick: () => startLayoutEdit() }, { label: 'Reset clock', onClick: resetClock }] },
     ],
   },
   {
@@ -1973,8 +2117,67 @@ const SETTINGS = [
         onChange: () => { applyTypeStyle(); settingsUI.refresh(); },
       },
       {
+        type: 'toggle', key: 'editButton', label: 'Edit button',
+        hint: 'In the bottom corner: move, resize, add or remove anything on the page',
+        onChange: () => applyTypeStyle(),
+      },
+      {
         type: 'toggle', key: 'laterMenu', label: 'Right-click to save pages',
         hint: `On any website. They go to ${TABS_NAME}`,
+      },
+    ],
+  },
+  {
+    id: 'layout',
+    title: 'Layout',
+    icon: ICON.layout,
+    summary: () => {
+      const st = state.settings;
+      const where = (a) => ({ left: 'left', right: 'right', free: 'moved' }[a] || 'centre');
+      const search = st.searchPlace === 'own' ? 'search on its own' : `search ${st.searchPlace === 'below' ? 'below' : 'above'} the bar`;
+      return `Bar ${where(st.dockAlign)} · ${search}`;
+    },
+    items: [
+      {
+        type: 'buttons', wide: true,
+        buttons: [
+          { label: 'Edit on screen', kind: 'primary', onClick: () => startLayoutEdit() },
+          { label: 'Reset', onClick: () => resetLayout() },
+        ],
+      },
+      {
+        type: 'custom',
+        render: (el) => { el.innerHTML = '<div class="s-hint">Drag anything on the page, and pull a corner to resize. Shortcut: <kbd>Alt</kbd> <kbd>E</kbd>. Or set them here:</div>'; },
+      },
+      {
+        type: 'slider', key: 'dockPos', label: 'Bar height', min: 2, max: 80, step: 1, format: pct,
+        hint: 'How far up the screen the app bar sits',
+        onChange: () => { applyTypeStyle(); dockMoved(); },
+      },
+      {
+        type: 'segment', label: 'Bar side',
+        options: [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Centre' }, { value: 'right', label: 'Right' }],
+        get: () => state.settings.dockAlign, set: (v) => { state.settings.dockAlign = v; save(); },
+        onChange: () => { applyTypeStyle(); dockMoved(); },
+      },
+      {
+        type: 'segment', label: 'Search', when: () => state.settings.searchOn !== false,
+        hint: () => (state.settings.searchPlace === 'own' ? 'Moves on its own' : 'Moves with the app bar'),
+        options: [{ value: 'above', label: 'Above' }, { value: 'below', label: 'Below' }, { value: 'own', label: 'Own spot' }],
+        get: () => state.settings.searchPlace, set: (v) => { state.settings.searchPlace = v; save(); },
+        onChange: () => { applyTypeStyle(); dockMoved(); settingsUI.refresh(); },
+      },
+      {
+        type: 'slider', key: 'searchPos', label: 'Search height', min: 2, max: 85, step: 1, format: pct,
+        when: () => state.settings.searchPlace === 'own' && state.settings.searchOn !== false,
+        onChange: () => applyTypeStyle(),
+      },
+      {
+        type: 'segment', label: 'Search side',
+        when: () => state.settings.searchPlace === 'own' && state.settings.searchOn !== false,
+        options: [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Centre' }, { value: 'right', label: 'Right' }],
+        get: () => state.settings.searchAlign, set: (v) => { state.settings.searchAlign = v; save(); },
+        onChange: () => applyTypeStyle(),
       },
     ],
   },
@@ -2206,13 +2409,13 @@ const SIMPLE = [
   { title: 'Planner', items: ['plannerShow'] },
   { title: 'App bar', items: ['barCount', 'barScale', 'barStyle', 'appsOpenIn'] },
   { title: 'Clock', items: ['clockMini', 'clockScale', 'clockTop', 'clock24'] },
-  { title: 'Top bar', items: ['topButtons', 'hiddenButtons', 'topAdd', 'topSettings', 'minimalUI'] },
+  { title: 'Top bar', items: ['topButtons', 'hiddenButtons', 'topAdd', 'topSettings', 'editButton', 'minimalUI'] },
   { title: 'Search', when: () => searchShown(), items: ['searchWith', 'searchOpenIn', 'typeFirst'] },
 ];
 
 let settingsUI = { refresh() {}, setSimple() {} };
 
-const topShown = () => [...TOP_BUTTONS, ...TOP_CONTROLS].filter((b) => state.settings[b.setting]);
+const topShown = () => topInOrder().filter((b) => state.settings[b.setting]);
 /** Show what's in the top bar now; the app bar glides if Add or Settings moved in or out of it. */
 function topChanged() {
   const fromW = dock.getBoundingClientRect().width;
@@ -2221,8 +2424,13 @@ function topChanged() {
 }
 const topbarEditor = createTopbarEditor({
   items: TOP_BUTTONS,
+  fixed: TOP_CONTROLS,
   isOn: (b) => !!state.settings[b.setting],
   set: (b, on) => { state.settings[b.setting] = on; save(); topChanged(); settingsUI.refresh(); },
+  onOrder: (ids) => {
+    state.settings.topOrder = reorderSome(topInOrder().map((b) => b.id), ids);
+    save(); placeControls(); settingsUI.refresh();
+  },
   onToggle: () => fitTopbar(),
 });
 
@@ -2240,7 +2448,7 @@ async function resetClock() {
   if (!(await uiConfirm({ title: 'Reset the clock?', message: 'Position, size, weight, fade, colour, 12 or 24-hour time, date and small clock go back to how they started.', confirmLabel: 'Reset' }))) return;
   const st = state.settings, p = profile();
   const id = wallKey(p);
-  for (const k of ['clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockMini', 'clock24']) st[k] = DEFAULT_SETTINGS[k];
+  for (const k of ['clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockMini', 'clock24', 'clockDX']) st[k] = DEFAULT_SETTINGS[k];
   delete st.showDate;
   st.clockFade = BUILTINS[id]?.clockFade ?? currentWallRec?.clockFade ?? 0;
   if (p.wallClocks?.[id]) delete p.wallClocks[id].top;
@@ -2402,6 +2610,109 @@ initPageMenu([
   null,
   { label: 'Settings', icon: () => $('#settingsBtn svg').outerHTML, run: openSettings },
 ]);
+// The pencil in the corner turns edit mode on and off (js/layout-edit.js).
+$('#editBtn').addEventListener('click', () => (isEditing() ? stopLayoutEdit() : startLayoutEdit()));
+
+/* ---------- edit mode: undo ---------- */
+// What can be undone is where things are, how big they are, and which ones are there. What's in a widget
+// isn't part of it, so undoing never takes back something written or loaded since.
+const LAYOUT_KEYS = ['dockPos', 'dockAlign', 'dockX', 'barScale', 'searchPlace', 'searchPos', 'searchAlign', 'searchX', 'searchScale', 'clockDX', 'clockScale'];
+const EDIT_KEYS = [...LAYOUT_KEYS, 'topOrder', ...[...TOP_BUTTONS, ...TOP_CONTROLS].map((b) => b.setting)];
+const SPOT_KEYS = ['x', 'y', 'gx', 'gy', 'size', 'sz', 'free', 'dock', 'in'];
+const UNDO_MAX = 50;
+let editSteps = [], editNow = null, editTimer = 0;
+const goneApps = new Set(); // removed while editing: their icons are kept until it's over, for Undo
+function editShot() {
+  const p = profile(), id = wallKey(p);
+  const shot = {
+    of: `${p.id}|${id}|${gridKind()}`,
+    settings: structuredClone(Object.fromEntries(EDIT_KEYS.map((k) => [k, state.settings[k]]))),
+    top: p.wallClocks?.[id]?.top,
+    apps: [...p.apps],
+    widgets: (p.widgets || []).map((w) => ({ w, at: structuredClone(Object.fromEntries(SPOT_KEYS.filter((k) => w[k] !== undefined).map((k) => [k, w[k]]))) })),
+  };
+  shot.sign = JSON.stringify([shot.settings, shot.top, shot.apps.map((a) => a.id), shot.widgets.map(({ w, at }) => [w.id, at])]);
+  return shot;
+}
+const gridKind = () => (state.settings.widgetsFree ? 'free' : 'grid');
+/** Something was saved while editing. One change can save a few times, so they're counted as one. */
+function noteEdit() {
+  clearTimeout(editTimer);
+  editTimer = setTimeout(takeEdit, 150);
+}
+function takeEdit() {
+  clearTimeout(editTimer);
+  if (!isEditing() || isDragging()) return;
+  const shot = editShot();
+  if (!editNow || shot.of !== editNow.of) editSteps = []; // another mode or wallpaper: nothing to go back to
+  else if (shot.sign !== editNow.sign) editSteps = [...editSteps, editNow].slice(-UNDO_MAX);
+  editNow = shot;
+  setUndo(editSteps.length > 0);
+}
+function resetEdits() { editSteps = []; editNow = null; takeEdit(); }
+function restoreEdit(shot) {
+  const p = profile(), id = wallKey(p);
+  Object.assign(state.settings, structuredClone(shot.settings));
+  if (shot.top != null) p.wallClocks = { ...p.wallClocks, [id]: { ...p.wallClocks?.[id], top: shot.top } };
+  else if (p.wallClocks?.[id]) delete p.wallClocks[id].top;
+  p.apps = [...shot.apps];
+  p.widgets = shot.widgets.map(({ w, at }) => {
+    for (const k of SPOT_KEYS) if (k in at) w[k] = structuredClone(at[k]); else delete w[k];
+    return w;
+  });
+  applyClockTop(); applyTypeStyle(); topbarEditor.refresh();
+  renderDock(); widgets.reset(); dockMoved();
+  save(); settingsUI.refresh();
+}
+function undoEdit() {
+  takeEdit();
+  const shot = editSteps.pop();
+  if (!shot) return;
+  editNow = shot;
+  restoreEdit(shot);
+  setUndo(editSteps.length > 0);
+}
+/** Settings, at the section about one part of the page. */
+function openSection(id, title) {
+  openSettings();
+  let sec = null;
+  if (state.settings.showAdvanced) {
+    sec = $(`.s-section[data-id="${id}"]`, sdlg);
+    if (sec && !sec.classList.contains('open')) $('.s-head', sec).click();
+  } else sec = [...sdlg.querySelectorAll('.s-card')].find((x) => $('.s-card-title', x).textContent === title);
+  sec?.scrollIntoView({ block: 'start' });
+}
+// In edit mode a press on an app opens its name, link and icon; its − takes it out.
+dock.addEventListener('click', (e) => {
+  const t = isEditing() && e.target.closest('.tile[data-id]');
+  if (!t) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const app = findApp(t.dataset.id);
+  if (app) (e.target.closest('.tile-x') ? removeApp : openEditor)(app);
+}, true);
+dock.addEventListener('auxclick', (e) => { if (isEditing() && e.target.closest('.tile[data-id]')) e.preventDefault(); }, true);
+function tileX() {
+  const x = document.createElement('span');
+  x.className = 'tile-x';
+  x.title = 'Remove';
+  return x;
+}
+function editChanged(on) {
+  const b = $('#editBtn');
+  b.setAttribute('aria-pressed', String(on));
+  b.title = on ? 'Done' : 'Edit';
+  b.setAttribute('aria-label', on ? 'Done editing' : 'Edit this page');
+  for (const t of dock.querySelectorAll('.tile[data-id]')) if (on) t.append(tileX()); else t.querySelector('.tile-x')?.remove();
+  if (on) { topbarEditor.open({ inline: true }); resetEdits(); return; }
+  topbarEditor.close();
+  clearTimeout(editTimer);
+  editSteps = []; editNow = null;
+  const kept = new Set(state.profiles.flatMap((p) => p.apps.map((a) => a.id)));
+  for (const id of goneApps) if (!kept.has(id)) dropIcon(id);
+  goneApps.clear();
+  placeEditBtn();
+}
 $('#settingsBtn').addEventListener('pointerenter', () => { if (pageShown) initSettings(); }, { passive: true });
 $('#settingsBtn').addEventListener('click', () => (sdlg.open && sdlg.classList.contains('in') ? closeSettings() : openSettings()));
 $('#settingsClose').addEventListener('click', closeSettings);
@@ -3358,6 +3669,35 @@ function applySearchOn() {
 const widgetLayer = $('#widgetLayer');
 widgetLayer.addEventListener('pointerdown', () => { if (!switching) thaw(widgetLayer); }, true); // picked up right after a mode switch: it needs live glass
 // Edge stacks stop just above the bar and the Keep watching cards.
+/** Clock, search, app bar and top buttons back where and how big they started (Edit → Reset). */
+function resetLayout() {
+  const st = state.settings;
+  for (const k of [...LAYOUT_KEYS, 'topOrder']) st[k] = DEFAULT_SETTINGS[k];
+  const p = profile(), id = wallKey(p);
+  if (p.wallClocks?.[id]) delete p.wallClocks[id].top;
+  applyClockTop();
+  save(); applyTypeStyle(); dockMoved(); settingsUI.refresh();
+}
+// The bar moved: widgets and arrows fit themselves around its new place (after the move has painted).
+function dockMoved() { requestAnimationFrame(() => { updateWidgetBounds(); updateArrows(); }); }
+/** Widgets get the tallest stretch of screen that the app bar and the search (when it has its own
+    spot) leave free: above them, below them, or between them. Wherever you move those, widgets
+    still have room to move in. */
+function freeBand(top, bottom, noWatch) {
+  const spans = [];
+  const d = dockStack.getBoundingClientRect();
+  if (d.height) spans.push([(noWatch ? dockTopWithoutWatch() : d.top) - 14, d.bottom + 14]);
+  const s = document.querySelector('#searchWrap #search');
+  if (s && !s.hidden) { const r = s.getBoundingClientRect(); if (r.height) spans.push([r.top - 14, r.bottom + 14]); }
+  spans.sort((a, b) => a[0] - b[0]);
+  let best = { top, bottom: top }, at = top;
+  for (const [a, b] of [...spans, [bottom, bottom]]) {
+    const end = Math.min(a, bottom);
+    if (end - at > best.bottom - best.top) best = { top: at, bottom: end };
+    at = Math.max(at, b);
+  }
+  return best;
+}
 function updateWidgetBounds() {
   const top = dockStack.getBoundingClientRect().top;
   widgetLayer.style.setProperty('--w-bottom', Math.max(120, innerHeight - top + 14) + 'px');
@@ -3393,16 +3733,15 @@ const widgets = createWidgetLayer({
   // would be: hiding them must not move the widgets).
   // { noWatch: true } measures as if Keep watching were off (hidden for a moment in the same
   // frame, so nothing flashes): the widget limit never counts its space.
-  getBounds: ({ noWatch = false } = {}) => {
+  getBounds: ({ noWatch = false, whole = false } = {}) => {
     const bar = $('.topbar').getBoundingClientRect(); // 22px above and below its buttons, 26px at the sides
+    const top = ($('#profiles').hidden ? bar.bottom - 22 : $('#profiles').getBoundingClientRect().bottom) + 14;
+    // Free widgets: the whole screen below the top bar.
+    if (whole) return { left: 8, right: innerWidth - 8, top, bottom: innerHeight - 8 };
     const right = bar.right - 26;
     const left = $('#profiles').hidden ? innerWidth - right : $('#profiles').getBoundingClientRect().left;
-    return {
-      left,
-      right,
-      top: ($('#profiles').hidden ? bar.bottom - 22 : $('#profiles').getBoundingClientRect().bottom) + 14,
-      bottom: (noWatch ? dockTopWithoutWatch() : dockStack.getBoundingClientRect().top) - 14,
-    };
+    // The tallest stretch the app bar and search leave free, wherever edit mode put them.
+    return { left, right, ...freeBand(top, innerHeight - 14, noWatch) };
   },
 });
 
@@ -3439,10 +3778,7 @@ const PLANNER_ENV = {
   backup: exportBackup, restore: importBackup,
   grid: () => { const v = (k) => parseFloat(widgetLayer.style.getPropertyValue(k)); return { cell: v('--wu') || 81, gap: v('--wg') || 18 }; },
   place(width) {
-    const w = width < 900 ? 80 : Math.min(Math.max($('#profiles').offsetWidth, 164), 190);
-    plannerBtnX = (width < 760 ? 10 : 26) + w + 10;
-    placePlannerBtn();
-    return w;
+    return width < 900 ? 80 : 190; // as wide as the switch on top of it
   },
   tiles: () => barApps().map((a) => tileFor(a)),
   appMenu: openAppMenu,
@@ -3593,15 +3929,43 @@ async function boot() {
   document.body.dataset.mode = state.activeProfile;
   applyTypeStyle();
   initTabsPanel({ newTab: () => !!state.settings.appsNewTab });
+  initLayoutEdit({
+    settings: () => state.settings,
+    save: () => { save(); placeEditBtn(); },
+    apply: () => applyTypeStyle(),
+    moved: () => { dockMoved(); settingsUI.refresh(); },
+    clockTop: () => currentClockTop(),
+    setClockTop: (v) => setClockTop(Math.round(v * 2) / 2),
+    wallHeight: () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--wall-h')) || innerHeight,
+    beforeStart: () => {
+      if (plannerIsOn() || turning || switching || document.querySelector('dialog:modal')) return false;
+      closeSettings(); setDrawer(false); setPanel(false); topbarEditor.close();
+    },
+    started: () => editChanged(true),
+    ended: () => editChanged(false),
+    undo: undoEdit,
+    snapshot: editShot,
+    restore: restoreEdit,
+    widgets: widgets.editing,
+    around: () => [$('#profiles'), $('.top-actions'), $('#plannerBtn'), $('#editBtn')],
+    options: (id) => openSection(...{ clock: ['clock', 'Clock'], search: ['search', 'Search'], dock: ['appbar', 'App bar'] }[id]),
+    actions: [
+      { label: 'App', title: 'Add an app', icon: ICON.apps, run: () => openAddSheet('apps') },
+      { label: 'Widget', title: 'Add a widget', icon: ICON.widgets, run: () => openAddSheet('widgets') },
+      { label: 'Wallpaper', title: 'Change the wallpaper', icon: ICON.wallpaper, run: openWallpapers },
+      { label: 'Settings', title: 'All settings', icon: () => $('#settingsBtn svg').outerHTML, run: openSettings },
+    ],
+    reset: () => resetLayout(),
+  });
   syncAdvanced();
   applyWallpaper();
   applyNight();
   applyWidgetsShown();
   applySearchOn(); searchUI.refresh();
   tick();
-  if (plannerIsOn()) document.body.classList.add('planner', 'planner-wait'); // its button waits until the page it lies on is drawn: only then its place and colour are known
+  if (plannerIsOn()) document.body.classList.add('planner');
   renderProfiles();
-  if (plannerIsOn()) planner.show().finally(() => { document.body.classList.remove('planner-wait'); placePlannerBtn(); }).then(() => { planner.come(); comeIn(plannerBtn, { opacity: 0 }, 60, 300); });
+  if (plannerIsOn()) planner.show().catch(() => {}).then(() => planner.come());
   await renderDock();
   // The widgets' area ends above the bar and Keep watching: lay them out once those are drawn.
   await renderContinue().catch(() => {});
@@ -3643,6 +4007,7 @@ async function boot() {
     const fresh = (await store.get('state')).state;
     if (!fresh) return;
     state = normalize(fresh);
+    if (isEditing()) resetEdits(); // changed in another tab: nothing here to go back to
     applyTypeStyle();
     renderContinue();
     refreshWeather();

@@ -6,7 +6,7 @@
 /* All of it scrolls behind the bar of days, which stays. The first screen is the top with the greeting and the day with the widgets beside it; the others come when you scroll. */
 .hq { flex: 1 1 0 !important; min-height: 0; margin: 0 -10px -14px; padding: 22px 10px 14px; mask-image: linear-gradient(to top, transparent, #000 14px); overflow: hidden auto; scrollbar-width: none; scroll-timeline: --today; }
 body { timeline-scope: --today; }
-body.pl-today .pl-tools, body.planner.pl-today #plannerBtn { animation: hq-up linear both; animation-timeline: --today; animation-range: 0 140px; }
+body.pl-today .pl-tools { animation: hq-up linear both; animation-timeline: --today; animation-range: 0 140px; }
 @keyframes hq-up { to { transform: translateY(-140px); } }
 .hq-top { position: relative; z-index: 3; height: var(--top); margin-bottom: 14px; display: flex; align-items: flex-end; }
 /* A theme with a moving picture (js/scenes.js): the top is a rounded box with it, and everything there lies on it. */
@@ -34,13 +34,10 @@ body.pl-today .pl-tools, body.planner.pl-today #plannerBtn { animation: hq-up li
 .pl-pic[data-tint="mocha"] .pl :is(.hq-top, .pl-tools) { --glass: rgba(58,30,16,.64); }
 /* What lies on the picture is frosted: it blurs what moves behind it. By night: night.css. */
 .pl-pic .pl.light :is(.pl-tools > .pl-tool, .hq-bar > *) { background: color-mix(in srgb, var(--glass) 72%, transparent); backdrop-filter: blur(20px) saturate(170%) brightness(.84); }
-body.planner.pl-pic.pl-light #plannerBtn { background: color-mix(in srgb, rgb(var(--t-ink)) 42%, transparent); color: #fff; backdrop-filter: blur(20px) saturate(170%) brightness(.84); box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
 .pl-pic .pl.light :is(.pl-tools > .pl-tool:not(.pl-theme):hover, .hq-bar > .pl-tool:hover) { background: color-mix(in srgb, var(--glass) 92%, transparent); }
 .pl-pic .pl.light .hq-bar > .pl-edit-b.done { background: var(--act); }
 .pl-pic .pl-tools { right: 40px; top: 36px; max-width: calc(100vw - var(--side) - 118px); }
 /* moved into the box; not with left or translate, which js/app.js measures and sets */
-.pl-pic.planner #plannerBtn { transform: translate(28px, 14px); animation-name: hq-up-in !important; }
-@keyframes hq-up-in { from { transform: translate(28px, 14px); } to { transform: translate(28px, -126px); } }
 @media (max-width: 759px) { .pl-pic .hq-top { padding: 0 16px 10px; } .pl-pic .pl-tools { right: 20px; } }
 .pl-hello { position: relative; flex: 1; min-width: 0; max-width: 520px; padding-bottom: 10px; }
 .pl-hello h1 { font: 600 clamp(36px, 6vh, 62px)/1.1 Comfortaa, Inter, system-ui, sans-serif; letter-spacing: -.05em; text-wrap: balance; text-shadow: 0 2px 30px var(--sh); }

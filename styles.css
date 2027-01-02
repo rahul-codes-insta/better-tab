@@ -186,15 +186,31 @@ body.clock-mini .date::before {
   transition: background .2s, transform .2s var(--ease);
 }
 .round-btn:hover { background: rgba(255,255,255,.16); transform: scale(1.05); }
-.round-btn[aria-pressed="true"] { background: #fff; color: #0f1d21; }
+.round-btn[aria-pressed="true"]:not(:where(#widgetsBtn, #nightBtn)) { background: #fff; color: #0f1d21; }
+/* Widgets are nearly always on, so the button looks like the ones beside it: filled squares while they show,
+   faint outlines while they're hidden. */
+#widgetsBtn svg { transition: opacity .2s; }
+#widgetsBtn rect { transition: fill .2s; }
+#widgetsBtn[aria-pressed="true"] rect { fill: currentColor; }
+#widgetsBtn[aria-pressed="false"] svg { opacity: .5; }
+/* Night mode the same way: a filled moon while it's on, its outline while it's off. */
+#nightBtn path { stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; fill-opacity: 0; transition: fill-opacity .2s; }
+#nightBtn[aria-pressed="true"] path { fill-opacity: 1; }
 
-/* The planner's button, here because planner.css comes later than the rest (data-late in newtab.html) */
-#plannerBtn { flex: none; margin-left: 10px; pointer-events: auto; transition-property: opacity, background-color, color; }
-#profiles[hidden] + #plannerBtn { margin-left: 0; }
+/* Planner is the last part of the mode switch. The switch is always in the same place: in the planner it sits on top
+   of the bar at the left, as wide as that bar, with the modes as icons. (Here because planner.css comes later: data-late in newtab.html.) */
+#plannerBtn[hidden] { display: none; }
+body.planner .topbar > #profiles { opacity: 1; pointer-events: auto; }
+body.planner:not(.tb-compact) #profiles { width: 190px; }
+body.planner:not(.tb-compact) #profiles button { justify-content: center; }
+body.planner:not(.tb-compact) #profiles button:not(#plannerBtn) { width: 39px; padding: 6px 0; }
+body.planner:not(.tb-compact) #profiles button:not(#plannerBtn) span { display: none; }
+body.planner:not(.tb-compact) #profiles #plannerBtn { flex: 1; padding: 6px 0; }
+body.planner:not(.tb-compact) #profiles.many button:not(.cur, #plannerBtn) { display: none; } /* more than two modes: only the one it lies over */
 
 /* ---------- dock ---------- */
 .dock-wrap {
-  position: fixed; left: 0; right: 0; bottom: 4.2vh; z-index: 5;
+  position: fixed; left: 0; right: 0; bottom: var(--dock-bottom, 4.2vh); z-index: 5;
   display: flex; flex-direction: column; align-items: center;
   pointer-events: none;
 }
@@ -682,7 +698,7 @@ body.night .continue:hover :is(.continue-label, .watch-card) { opacity: 1; }
 :is(.dock-wrap, .widget-layer).mode-out { visibility: hidden; }
 :is(.dock-wrap, .widget-layer).mode-out * { visibility: hidden !important; }
 /* On the way back from the planner (fromPlanner in app.js). */
-body.arriving :is(.time, .topbar, .dock-wrap, .widget-layer), body.arriving :is(.time, .topbar, .dock-wrap, .widget-layer) * { visibility: hidden !important; }
+body.arriving :is(.time, .top-actions, .dock-wrap, .widget-layer), body.arriving :is(.time, .top-actions, .dock-wrap, .widget-layer) * { visibility: hidden !important; }
 .continue { transition: transform .3s var(--ease); }
 /* Until it's over, widgets show a still copy of the glass (js/still-glass.js). */
 .widget.iced { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; isolation: isolate; }
@@ -1039,7 +1055,7 @@ dialog.settings .wall-for { margin: 2px 0 8px; }
 .widget.just-added { animation: pop .45s cubic-bezier(.2,.8,.2,1); }
 /* Clicking a widget, or anything in it, never shrinks it: the only zoom is the pick-up (.dragging, and startMove in widgets.js). */
 /* Free mode: the curved line at a widget's corner; drag it to resize (widgets.js → sizer).
-   Shown while its Appearance is open. It hugs the outside of the corner. Only the line itself takes the pointer, with some room around it. */
+   Shown while you point at the widget or its Appearance is open. It hugs the outside of the corner. Only the line itself takes the pointer, with some room around it. */
 .w-sizer {
   position: absolute; width: 0; height: 0; padding: 0; border: 0; background: none;
   pointer-events: none; outline: none; animation: w-in .18s ease;
@@ -1062,17 +1078,7 @@ dialog.settings .wall-for { margin: 2px 0 8px; }
 body.sizing-widget { user-select: none; }
 body.sizing-widget, body.sizing-widget * { cursor: nwse-resize !important; }
 body.sizing-widget.from-left, body.sizing-widget.from-left * { cursor: nesw-resize !important; }
-/* The whole area a widget can move in, shown while it is in hand. */
-.w-zone {
-  position: absolute; border-radius: calc(var(--wu) * .27); pointer-events: none;
-  background: rgba(255,255,255,.045);
-  border: 1px solid rgba(255,255,255,.14);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.08);
-  opacity: 0; transition: opacity .28s ease;
-}
-.widget-layer.moving .w-zone { opacity: 1; }
 /* Grid mode: the cells stay invisible, and show only around the pointer while a widget moves. */
-.widget-layer.grid-mode .w-zone { display: none; }
 .w-grid {
   position: absolute; display: grid; pointer-events: none; opacity: 0; transition: opacity .25s ease;
   -webkit-mask-image: radial-gradient(circle 280px at var(--mx, -999px) var(--my, -999px), #000 25%, transparent 100%);
@@ -2749,8 +2755,9 @@ body.tb-edit .top-actions {
   margin: -9px -9px -9px auto; padding: 8px; border-radius: 32px; pointer-events: auto;
   background: rgba(20,24,26,.6); box-shadow: inset 0 0 0 1px rgba(255,255,255,.22);
 }
-body.tb-edit .top-actions > .round-btn { position: relative; backdrop-filter: none; }
-body.tb-edit .top-actions > .round-btn:not([data-edit]) { opacity: .4; cursor: default; transform: none; }
+body.tb-edit .top-actions > .round-btn { position: relative; backdrop-filter: none; cursor: grab; touch-action: none; }
+body.tb-edit .top-actions > .round-btn.tb-drag { z-index: 1; transform: scale(1.1); box-shadow: 0 10px 26px rgba(0,0,0,.45); }
+body.tb-edit .top-actions:has(.tb-drag), body.tb-edit .top-actions:has(.tb-drag) > .round-btn { cursor: grabbing; }
 body.tb-edit .top-actions > .round-btn[data-edit]::after {
   content: ''; position: absolute; top: -4px; right: -4px; width: 18px; height: 18px; border-radius: 50%;
   background: linear-gradient(#1c1c1e, #1c1c1e) center / 8px 2px no-repeat #d9dbe0; box-shadow: 0 1px 4px rgba(0,0,0,.4);
@@ -2766,6 +2773,7 @@ body.tb-edit .top-actions > .round-btn[data-edit]:hover::after { background-colo
 .tb-tray-head { display: flex; align-items: center; gap: 12px; padding: 0 0 0 8px; }
 .tb-tray-title { flex: 1; font-size: 15px; font-weight: 600; }
 .tb-tray-head .btn { border-radius: 999px; padding: 7px 15px; }
+.tb-tray-hint { padding: 4px 8px 0; font-size: 12.5px; line-height: 1.4; color: rgba(255,255,255,.6); }
 .tb-tray-list { display: grid; gap: 2px; margin-top: 8px; }
 .tb-tray-empty { font-size: 13px; color: rgba(255,255,255,.6); padding: 6px 8px 8px; }
 .tb-add {
@@ -2788,6 +2796,16 @@ body.tb-edit .top-actions > .round-btn[data-edit]:hover::after { background-colo
 :is(#pageMenu, #plannerMenu) button { display: flex; align-items: center; gap: 11px; padding: 9px 11px; }
 :is(#pageMenu, #plannerMenu) svg { width: 18px; height: 18px; flex: none; opacity: .8; }
 @media (prefers-reduced-motion: reduce) { .tb-scrim { animation: none; } }
+
+/* ---------- the Edit button in the corner (placeEditBtn in app.js lifts it over the app bar) ---------- */
+#editBtn { position: fixed; right: 26px; bottom: 22px; z-index: 5; }
+body:not(.edit-btn) #editBtn, body.planner #editBtn { display: none; }
+#editBtn[aria-pressed="true"] { z-index: 20; opacity: 1; } /* Done, over the frames */
+#editBtn[aria-pressed="true"] .eb-edit, #editBtn[aria-pressed="false"] .eb-done { display: none; }
+body.arriving #editBtn { visibility: hidden; }
+body.minimal #editBtn { opacity: 0; transition: opacity .35s var(--ease); }
+body.minimal #editBtn:is(:hover, :focus-visible, [aria-pressed="true"]) { opacity: 1; }
+@media (hover: none) { body.minimal #editBtn { opacity: 1; } }
 
 /* ---------- minimal look (Settings → Top bar) ---------- */
 /* The controls show at once when pointed at (or reached with Tab), and stay 2.5s after the mouse leaves. */
@@ -2845,3 +2863,126 @@ body.minimal .topbar:is(:hover, :has(:focus-visible, .profiles.open, #tabsPanel:
 @media (hover: none) { .tp-act { opacity: 1; } }
 .tabs-panel :is(.tp-main, .tp-act, .tp-btn):focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 .tp-empty { margin: 2px 10px 6px; font-size: 12.5px; line-height: 1.45; color: rgba(255,255,255,.65); }
+
+/* ---------- app bar position (Settings → App bar: Height, Side, Search) ---------- */
+body[data-dock-align="left"] .dock-wrap { align-items: flex-start; padding-left: 26px; }
+body[data-dock-align="right"] .dock-wrap { align-items: flex-end; padding-right: 26px; }
+body.search-below .dock-stack .search { order: 10; margin-top: 12px; }
+/* High up the screen, the search results, its menu and the app drawer open downward */
+body.search-high .sr-results, body.search-high .sr-menu { bottom: auto; top: calc(100% + 12px); transform-origin: 50% 0; transform: translateY(-14px) scale(.94); }
+body.search-high .search.open.has-results:not(.menu-open) .sr-results { transform: none; }
+body.dock-high .drawer { bottom: auto; top: calc(100% + 10px); translate: -50% -8px; }
+body.dock-high .dock-wrap::before { background: radial-gradient(ellipse 70% 75% at 50% 0%, rgba(0,0,0,.5), rgba(0,0,0,.18) 60%, transparent); }
+/* Search in its own place (Settings → App bar → Search: Own place) */
+.search-wrap {
+  position: fixed; left: 0; right: 0; bottom: var(--search-bottom, 40vh); z-index: 6;
+  display: flex; justify-content: center; padding: 0 26px; pointer-events: none;
+}
+.search-wrap:empty { display: none; }
+/* The search bar in a place of its own leaves with the rest of the page: for the planner, and while modes switch. */
+body:is(.planner, .arriving, :has(.dock-wrap.mode-out)) .search-wrap, body:is(.planner, .arriving, :has(.dock-wrap.mode-out)) .search-wrap * { visibility: hidden !important; }
+body[data-search-align="left"] .search-wrap { justify-content: flex-start; }
+body[data-search-align="right"] .search-wrap { justify-content: flex-end; }
+.search-wrap .search { align-self: auto; }
+
+/* ---------- moved on screen (edit mode): exact spots ---------- */
+body:not(.clock-mini) .time { translate: calc(var(--clock-dx, 0) * 1vw) 0; }
+body[data-dock-align="free"] .dock-wrap { align-items: flex-start; }
+body[data-dock-align="free"] .dock-stack { margin-left: calc(var(--dock-x, 50) * 1vw); translate: -50% 0; }
+body[data-search-align="free"] .search-wrap { justify-content: flex-start; padding: 0; }
+body[data-search-align="free"] .search-wrap .search { margin-left: calc(var(--search-x, 50) * 1vw / var(--search-scale, 1)); /* its zoom scales the margin too */ translate: -50% 0; }
+.search { zoom: var(--search-scale, 1); }
+
+/* ---------- edit mode (js/layout-edit.js) ---------- */
+/* Over the page, under the menus, Settings and the other things edit mode opens. */
+.layout-edit { position: fixed; inset: 0; z-index: 19; pointer-events: none; }
+.le-frame {
+  position: fixed; pointer-events: auto; cursor: move; touch-action: none;
+  border: 2px dashed rgba(255,255,255,.85); border-radius: 18px;
+  background: rgba(255,255,255,.06);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.25), 0 10px 40px rgba(0,0,0,.25);
+  outline: none;
+}
+.le-frame[hidden] { display: none; }
+.le-frame:hover, .le-frame:focus-visible, .le-frame.active { border-style: solid; background: rgba(255,255,255,.12); }
+.le-label {
+  position: absolute; left: 10px; top: -13px; padding: 2px 9px; border-radius: 999px;
+  background: #fff; color: #0f1d21; font: 700 11px Inter, system-ui, sans-serif; letter-spacing: .02em;
+  pointer-events: none;
+}
+/* Corner handle: a curved bracket that follows the frame's rounded corner, inside a large hit area. */
+.le-grip {
+  position: absolute; right: -14px; bottom: -14px; width: 40px; height: 40px; cursor: nwse-resize;
+  border-radius: 50%;
+}
+.le-grip::before {
+  content: ''; position: absolute; right: 12px; bottom: 12px; width: 20px; height: 20px;
+  border: solid #fff; border-width: 0 4px 4px 0; border-bottom-right-radius: 18px;
+  filter: drop-shadow(0 1px 3px rgba(0,0,0,.5));
+  transition: width .18s, height .18s, transform .18s cubic-bezier(.3,1.4,.5,1);
+}
+.le-grip:hover::before, .le-frame.active .le-grip::before { width: 26px; height: 26px; transform: translate(3px, 3px); }
+/* the app bar: held by its rim and name, so its apps can be reached */
+.le-rim { pointer-events: none; }
+.le-rim :is(.le-edge, .le-label, .le-grip) { pointer-events: auto; }
+.le-edge { position: absolute; }
+.le-edge:is(.t, .b) { left: 0; right: 0; height: 15px; }
+.le-edge:is(.l, .r) { top: 0; bottom: 0; width: 15px; }
+.le-edge.t { top: 0; } .le-edge.b { bottom: 0; } .le-edge.l { left: 0; } .le-edge.r { right: 0; }
+/* widgets: quieter, since there are more of them; the name shows when pointed at */
+.le-widget { border-width: 1.5px; border-color: rgba(255,255,255,.6); background: none; }
+.le-widget .le-label { left: 50%; translate: -50%; max-width: calc(100% - 50px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; transition: opacity .15s; }
+.le-widget:is(:hover, :focus-visible) .le-label { opacity: 1; }
+.le-grip[hidden] { display: none; }
+body:is(.dragging-widget, .sizing-widget) .le-frame { pointer-events: none; }
+body:is(.dragging-widget, .sizing-widget) .le-widget { opacity: .35; }
+/* the − that takes something out, as on the top buttons */
+.le-x, .tile-x {
+  position: absolute; top: -9px; left: -9px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  background: linear-gradient(#1c1c1e, #1c1c1e) center / 10px 2px no-repeat #d9dbe0; box-shadow: 0 1px 5px rgba(0,0,0,.45);
+}
+.le-x:hover, .tile-x:hover { background-color: #fff; }
+.le-tag-in .le-x { top: 4px; }
+.tile-x { top: -3px; left: auto; right: -3px; z-index: 2; width: 20px; height: 20px; background-size: 8px 2px; }
+body.layout-editing .dock .tile[data-id] { cursor: grab; }
+/* the middle of the page, while something settles on it */
+.layout-edit::before { content: ''; position: fixed; top: 0; bottom: 0; left: 50%; width: 1px; background: #fff; box-shadow: 0 0 6px rgba(0,0,0,.5); opacity: 0; }
+.layout-edit.le-middle::before { opacity: .8; }
+.le-bar {
+  position: fixed; top: 16px; left: 50%; translate: -50% 0; pointer-events: auto; z-index: 2000;
+  padding: 6px; border-radius: 22px; max-width: calc(100vw - 16px);
+  background: rgba(16, 24, 27, .9); border: 1px solid var(--stroke);
+  backdrop-filter: blur(20px); box-shadow: 0 12px 40px rgba(0,0,0,.35);
+  color: #fff; font: 500 12px Inter, system-ui, sans-serif;
+}
+.le-row { display: flex; align-items: center; gap: 4px; }
+.le-gap { width: 1px; height: 20px; margin: 0 4px; background: var(--stroke); }
+.le-tip { padding: 5px 8px 3px; text-align: center; color: rgba(255,255,255,.7); }
+.le-btn { display: flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 999px; border: 0; background: none; color: #fff; font: 600 13px Inter, system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+.le-btn svg { width: 17px; height: 17px; flex: none; }
+.le-btn:hover { background: rgba(255,255,255,.14); }
+.le-btn:focus-visible { outline: 2px solid rgba(255,255,255,.7); outline-offset: -2px; }
+.le-btn:disabled { opacity: .35; cursor: default; background: none; }
+.le-btn.primary { background: #fff; color: #0f1d21; }
+@media (max-width: 620px) { .le-btn:has(svg) span { display: none; } .le-btn { padding: 8px; } .le-btn:not(:has(svg)) { padding: 7px 10px; } .le-gap { margin: 0 1px; } }
+/* Nothing on the page does its usual job meanwhile. */
+body.layout-editing :is(.widget-layer, .widget-layer *, #search, #search *, .continue, .continue *, .time *) { pointer-events: none !important; }
+body.layout-editing .w-sizer { display: none; }
+body.layout-editing.tb-edit .topbar { z-index: 18; }
+/* beside the top buttons: add one back */
+.tb-more {
+  position: absolute; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; pointer-events: auto;
+  background: linear-gradient(#0d1214, #0d1214) center / 12px 2px no-repeat, linear-gradient(#0d1214, #0d1214) center / 2px 12px no-repeat, #fff;
+  box-shadow: 0 1px 5px rgba(0,0,0,.4);
+}
+.tb-more[hidden], .tb-tray[hidden] { display: none; }
+
+/* Settings: a row of buttons that fills the width (wide: true), e.g. Layout → Edit on screen */
+.s-btnrow.s-wide .s-btns { width: 100%; flex-wrap: nowrap; }
+.s-btnrow.s-wide .s-btns .btn { flex: 1 1 auto; justify-content: center; text-align: center; }
+.s-btnrow.s-wide .s-btns .btn.primary { flex: 3 1 auto; }
+
+.le-bar.le-bar-bottom { top: auto; bottom: 16px; }
+.le-frame.le-tag-in .le-label { top: 8px; left: 12px; }
+.le-frame.le-grip-in .le-grip { right: -4px; bottom: -4px; }
+@media (max-width: 560px) { .le-tip { display: none; } }

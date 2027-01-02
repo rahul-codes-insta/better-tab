@@ -92,7 +92,6 @@ body.planner .pl:not(.light) .ct-day:not(.full) { box-shadow: none; background: 
 
 /* ---------- frosted: what lies on the moving picture ---------- */
 body.planner .pl:not(.light) :is(.pl-tools > .pl-tool, .hq-bar > *) { background: color-mix(in srgb, color-mix(in srgb, var(--t-night) 70%, #fff) 30%, transparent); backdrop-filter: var(--frost); box-shadow: var(--shine), 0 10px 30px -14px rgba(0,0,0,.55); }
-body.planner:not(.pl-light).pl-pic #plannerBtn { background: color-mix(in srgb, color-mix(in srgb, var(--t-night) 70%, #fff) 30%, transparent); color: #fff; backdrop-filter: var(--frost); box-shadow: var(--shine), 0 10px 30px -14px rgba(0,0,0,.55); }
 body.planner .pl:not(.light) :is(.pl-tools > .pl-tool:not(.pl-theme):hover, .hq-bar > .pl-tool:hover) { background: color-mix(in srgb, color-mix(in srgb, var(--t-night) 40%, #fff) 32%, transparent); }
 body.planner .pl:not(.light) .hq-bar > .pl-ask:focus-within { box-shadow: var(--shine), inset 0 0 0 1.5px rgba(255,255,255,.4), 0 10px 30px -14px rgba(0,0,0,.55); }
 body.planner .pl:not(.light) .hq-bar > .pl-edit-b.done { background: var(--act); }

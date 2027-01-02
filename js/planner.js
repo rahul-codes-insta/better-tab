@@ -263,7 +263,7 @@ export function createPlanner(root, env) {
   /** Gives the pieces their names, or takes them away. */
   function name(on) {
     const put = (el, n) => { if (!el) return; el.style.viewTransitionName = on ? n : ''; el.style.viewTransitionClass = on && /^pv-(t-|ask|edit|btn)/.test(n) ? 'round' : ''; }, one = (q, n) => put(document.querySelector(q), n);
-    one('#plannerBtn', 'pv-btn');
+    one('#profiles', 'pv-btn');
     for (const el of root.querySelectorAll('.pl-tools > .pl-tool')) put(el, `pv-t-${el.dataset.t || (el.matches('.pl-timer') ? 'timer' : 'next')}`);
     if (page !== 'today' && on) return;
     const hq = main.querySelector('.hq'), box = hq?.getBoundingClientRect();
