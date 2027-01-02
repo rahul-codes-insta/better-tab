@@ -86,6 +86,7 @@ A few ideas guide every decision:
 
 **Notes**
 - A built-in notes app that opens over the page, with starred notes pinned to the top
+- Search your notes (`⌘/Ctrl` + `F`); `Enter` opens the first one found
 
 **Scripts**
 - A built-in app for video scripts, sorted into Ideas and Writing, with a widget that shows the same ones

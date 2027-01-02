@@ -13,7 +13,7 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 export const NOTES_ICON = new URL('../assets/notes-icon.svg', import.meta.url).href;
 export const NOTES_LOGO = NOTES_ICON;
 
-let panel, data = { list: [], current: null }, loaded = false, saveT;
+let panel, data = { list: [], current: null }, loaded = false, saveT, query = '';
 
 async function load() {
   if (loaded) return;
@@ -33,6 +33,13 @@ export { titleOf, snippetOf, when };
 export async function listNotes() { await load(); return ordered(); }
 // Starred notes stay on top; otherwise the order notes were last edited.
 const ordered = () => [...data.list.filter((n) => n.star), ...data.list.filter((n) => !n.star)];
+
+// The notes the search leaves (all of them when nothing is typed); every word must match.
+const shown = () => ordered().filter((n) => matches(n, query));
+export const matches = (n, q) => {
+  const text = `${n.title}\n${n.body}`.toLowerCase();
+  return q.toLowerCase().split(/\s+/).every((w) => text.includes(w));
+};
 
 const blank = (n) => !n.title.trim() && !n.body.trim();
 const titleOf = (n) => n.title.trim() || n.body.trim().split('\n')[0].slice(0, 60) || 'New note';
@@ -56,6 +63,10 @@ function build() {
           <button type="button" class="nt-new" aria-label="New note" title="New note">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg><span>New</span>
           </button>
+        </div>
+        <div class="nt-search">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></g></svg>
+          <input type="search" placeholder="Search notes" aria-label="Search notes" spellcheck="false">
         </div>
         <ul class="nt-list" role="listbox" aria-label="Your notes"></ul>
       </aside>
@@ -83,15 +94,25 @@ function build() {
   $('.nt-star-main').addEventListener('click', () => { const n = cur(); if (n) toggleStar(n); });
   $('.nt-empty-new').addEventListener('click', () => create());
   panel.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      // Esc in a search with text clears it first; the next Esc closes Notes.
+      if (e.target === search && search.value) { e.preventDefault(); clearSearch(); drawList(); } else close();
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); search.focus(); search.select(); }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); create(); }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); const n = cur(); if (n) toggleStar(n); }
   });
-  const title = $('.nt-title'), body = $('.nt-body');
+  const title = $('.nt-title'), body = $('.nt-body'), search = $('.nt-search input');
+  search.addEventListener('input', () => { query = search.value.trim(); drawList(); });
+  // Enter opens the first note found.
+  search.addEventListener('keydown', (e) => { const n = e.key === 'Enter' && shown()[0]; if (n) { select(n.id); body.focus(); } });
   title.addEventListener('input', () => edit({ title: title.value }));
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); body.focus(); } });
   body.addEventListener('input', () => edit({ body: body.value }));
 }
+
+function clearSearch() { query = ''; panel.querySelector('.nt-search input').value = ''; }
 
 const cur = () => data.list.find((n) => n.id === data.current);
 
@@ -130,6 +151,7 @@ function dropBlank(except) {
 }
 
 function create() {
+  clearSearch(); // or the new note could be hidden by it
   dropBlank();
   const n = { id: uid(), title: '', body: '', at: Date.now() };
   data.list.unshift(n);
@@ -163,7 +185,11 @@ async function removeNote(n) {
 
 function drawList() {
   const list = panel.querySelector('.nt-list');
-  const notes = ordered();
+  const notes = shown();
+  if (query && !notes.length) {
+    list.replaceChildren(Object.assign(document.createElement('li'), { className: 'nt-none', textContent: 'No notes match' }));
+    return;
+  }
   const hasStar = notes.some((n) => n.star), hasPlain = notes.some((n) => !n.star);
   const label = (t) => { const h = document.createElement('li'); h.className = 'nt-group'; h.setAttribute('role', 'presentation'); h.textContent = t; return h; };
   list.replaceChildren(...notes.flatMap((n, i) => {
@@ -226,6 +252,7 @@ export async function openNotes(id = null, { create: makeNew = false } = {}) {
   await load();
   if (!panel) build();
   const wasOpen = !panel.hidden;
+  if (!wasOpen) clearSearch();
   if (id && data.list.some((n) => n.id === id)) { dropBlank(id); data.current = id; }
   if (makeNew || !data.list.length) create(); // nothing yet: start a note so you can just type
   else draw();
