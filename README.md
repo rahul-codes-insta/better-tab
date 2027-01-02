@@ -86,6 +86,7 @@ A few ideas guide every decision:
 
 **Notes**
 - A built-in notes app that opens over the page, with starred notes pinned to the top
+- Web addresses in a note, or on a sticky note, are links you can click
 
 **Scripts**
 - A built-in app for video scripts, sorted into Ideas and Writing, with a widget that shows the same ones

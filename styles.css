@@ -2845,3 +2845,15 @@ body.minimal .topbar:is(:hover, :has(:focus-visible, .profiles.open, #tabsPanel:
 @media (hover: none) { .tp-act { opacity: 1; } }
 .tabs-panel :is(.tp-main, .tp-act, .tp-btn):focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 .tp-empty { margin: 2px 10px 6px; font-size: 12.5px; line-height: 1.45; color: rgba(255,255,255,.65); }
+
+/* ---------- clickable links in a text box (js/linkify.js) ---------- */
+/* The text box keeps the caret and selection; a copy laid over it shows the words, with the links as real links. */
+.lk-wrap { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.lk-area, .lk-mirror { white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; box-sizing: border-box; margin: 0; scrollbar-width: none; }
+.lk-area::-webkit-scrollbar, .lk-mirror::-webkit-scrollbar { display: none; }
+.lk-area { -webkit-text-fill-color: transparent; } /* not color: the caret and the copy use that */
+.lk-area::placeholder { -webkit-text-fill-color: currentColor; }
+.lk-area::selection { background: rgba(120,170,255,.35); }
+.lk-mirror { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.lk-link { pointer-events: auto; cursor: pointer; color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); text-underline-offset: 2px; }
+.lk-link:hover { text-decoration-color: currentColor; }

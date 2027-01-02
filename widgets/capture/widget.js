@@ -1,4 +1,5 @@
 // Sticky note: one note to jot things on.
+import { linkify } from '../../js/linkify.js';
 
 const I = {
   note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h9l4 4v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M14 4v5h5M8 13h8M8 17h5"/></svg>',
@@ -34,6 +35,7 @@ export default {
     const text = body.querySelector('.sn-text'), date = body.querySelector('.sn-date');
     text.placeholder = ideas[(w.id.charCodeAt(w.id.length - 1) || 0) % ideas.length];
     text.value = d.text;
+    linkify(text); // web addresses in the note are clickable where they sit
     const paintDate = () => { date.textContent = new Date(d.at || Date.now()).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
     let t;
     text.addEventListener('input', () => {

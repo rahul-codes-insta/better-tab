@@ -4,6 +4,7 @@ import * as store from './store.js';
 import { uiConfirm } from './ui-dialog.js';
 import { measure, play, reducedMotion } from './motion.js';
 import { fmtTime } from './timefmt.js';
+import { linkify } from './linkify.js';
 
 const KEY = 'notes';
 const STAR = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 3.8l2.5 5.1 5.6.8-4 3.9 1 5.6-5.1-2.7-5 2.7 1-5.6-4.1-3.9 5.6-.8z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
@@ -91,7 +92,9 @@ function build() {
   title.addEventListener('input', () => edit({ title: title.value }));
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); body.focus(); } });
   body.addEventListener('input', () => edit({ body: body.value }));
+  drawLinks = linkify(body); // web addresses in the text are clickable where they sit
 }
+let drawLinks = () => {};
 
 const cur = () => data.list.find((n) => n.id === data.current);
 
@@ -215,6 +218,7 @@ function draw() {
   drawList();
   drawMeta();
   drawStarMain();
+  drawLinks();
   // the editor slides in fresh for each note
   const ed = panel.querySelector('.nt-editor');
   if (n && ed.dataset.id !== n.id && !reducedMotion()) ed.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
