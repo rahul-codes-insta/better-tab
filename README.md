@@ -182,6 +182,10 @@ Click **Remove** on BetterTab's card in `chrome://extensions`. This also deletes
 | `Shift` + `Enter` | Search the web |
 | `←` `→` | Move between apps in the dock |
 | `↑` | Open the app drawer (Drawer style) |
+| `Option/Alt` + `M` | Next mode |
+| `Option/Alt` + `N` | Night mode on or off |
+| `Option/Alt` + `W` | Show or hide widgets |
+| `Option/Alt` + `T` | Open or close Tabs & saved |
 | `Esc` | Close the drawer, a menu, Notes, Scripts or To-do |
 | `⌘/Ctrl` + `N` | New note (in Notes) |
 | `⌘/Ctrl` + `D` | Star the note (in Notes) |

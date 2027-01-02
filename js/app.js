@@ -793,6 +793,22 @@ function applyNight() {
   document.body.classList.toggle('night', !!state.settings.night);
   $('#nightBtn').setAttribute('aria-pressed', String(!!state.settings.night));
 }
+// Alt + a letter: by key position (e.code), so it works on any keyboard layout.
+document.addEventListener('keydown', (e) => {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || !state || plannerIsOn()) return;
+  if (document.querySelector('dialog[open]') || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  const act = {
+    KeyM: () => {
+      if (!modesOn() || state.profiles.length < 2) return false;
+      const i = state.profiles.findIndex((p) => p.id === state.activeProfile);
+      switchMode(state.profiles[(i + 1) % state.profiles.length].id);
+    },
+    KeyN: () => $('#nightBtn').click(),
+    KeyW: () => $('#widgetsBtn').click(),
+    KeyT: () => { const b = $('#tabsBtn'); if (!b.offsetParent) return false; b.click(); }, // not while it's off in Settings → Top bar
+  }[e.code];
+  if (act && act() !== false) e.preventDefault();
+});
 $('#nightBtn').addEventListener('click', () => {
   state.settings.night = !state.settings.night;
   applyNight();
